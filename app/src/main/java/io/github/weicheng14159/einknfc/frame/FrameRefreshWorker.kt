@@ -28,20 +28,25 @@ import java.util.concurrent.TimeUnit
 class FrameRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val sent = FrameRefresh.sentSettings(applicationContext) ?: return@withContext Result.success()
-        if (!FrameRefresh.wanted(sent)) return@withContext Result.success()
         val app = EFrame.from(applicationContext)
+        synchronized(app.publishLock) { refresh(app) }
+    }
+
+    /** Runs under [EFrame.publishLock]; re-reads the snapshot so a send that just finished wins. */
+    private fun refresh(app: EFrame): Result {
+        val sent = FrameRefresh.sentSettings(applicationContext) ?: return Result.success()
+        if (!FrameRefresh.wanted(sent)) return Result.success()
         if (sent.source == Source.CALENDAR && !app.pages.hasCalendarPermission()) {
             Log.w(TAG, "Calendar permission was revoked; not refreshing")
-            return@withContext Result.failure()
+            return Result.failure()
         }
         try {
             refreshDailyImage(app, sent)
         } catch (e: IOException) {
             Log.w(TAG, "Picture of the day unavailable; will retry", e)
-            return@withContext Result.retry()
+            return Result.retry()
         }
-        try {
+        return try {
             val result = app.publisher.publish(sent, FrameClient(sent.frameUrl, sent.frameToken))
             SettingsStore(applicationContext, SettingsStore.SENT_FILE).save(result.applyTo(sent))
             Log.i(TAG, "Frame refreshed (${result.uploaded} new frame(s))")

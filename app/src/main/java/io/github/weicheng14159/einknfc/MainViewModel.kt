@@ -278,13 +278,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sends the selected source to the frame: a collection as a rotation, anything else as one page. */
     fun sendToFrame() = frameCall("Connecting…") { s, api ->
-        val result = eframe.publisher.publish(s, api) { done, total ->
-            if (total > 0) _state.update { it.copy(frame = FrameState.Busy("Uploading pictures", done, total)) }
+        val result = synchronized(eframe.publishLock) {
+            eframe.publisher.publish(s, api) { done, total ->
+                if (total > 0) _state.update { it.copy(frame = FrameState.Busy("Uploading pictures", done, total)) }
+            }.also { scheduleRefresh(sent = it.applyTo(s)) }
         }
-        withContext(Dispatchers.Main) {
-            update(result::applyTo)
-            scheduleRefresh(sent = result.applyTo(s))
-        }
+        withContext(Dispatchers.Main) { update(result::applyTo) }
         val what = if (result.frames == 1) "1 page" else "${result.frames} pictures, changing every ${rotationLabel(s.rotationMinutes)}"
         val skipped = if (result.skipped > 0) " (${result.skipped} unreadable pictures left out)" else ""
         result.status to "Sent $what at ${now()}$skipped"

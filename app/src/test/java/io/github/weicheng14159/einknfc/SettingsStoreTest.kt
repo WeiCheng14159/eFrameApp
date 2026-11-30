@@ -69,4 +69,11 @@ class SettingsStoreTest {
         assertEquals(Source.CALENDAR, sent.load().source)
         assertEquals(Source.COLLECTION, SettingsStore(context).load().source)
     }
+
+    @Test
+    fun `saving a snapshot never overwrites the live token`() {
+        SettingsStore(context).save(Settings(frameToken = "new-token"))
+        SettingsStore(context, SettingsStore.SENT_FILE).save(Settings(frameToken = "stale-token"))
+        assertEquals("new-token", SettingsStore(context).load().frameToken)
+    }
 }

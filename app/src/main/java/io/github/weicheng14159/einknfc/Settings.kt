@@ -104,7 +104,7 @@ data class Geometry(val panelWidth: Int, val panelHeight: Int, val degrees: Int)
  * [name] selects the prefs file: [SETTINGS_FILE] for the live settings, [SENT_FILE] for a snapshot of
  * what was last sent to the frame (the background refresh redraws exactly that).
  */
-class SettingsStore(context: Context, name: String = SETTINGS_FILE) {
+class SettingsStore(context: Context, private val name: String = SETTINGS_FILE) {
     private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val secrets = context.getSharedPreferences(SECRETS_FILE, Context.MODE_PRIVATE)
 
@@ -173,7 +173,8 @@ class SettingsStore(context: Context, name: String = SETTINGS_FILE) {
             .putBoolean("shuffle", s.shuffle)
             .putBoolean("autoRefresh", s.autoRefresh)
             .apply()
-        secrets.edit().putString("frameToken", s.frameToken).apply()
+        // Only the live settings own the token; a snapshot must never overwrite a newer one.
+        if (name == SETTINGS_FILE) secrets.edit().putString("frameToken", s.frameToken).apply()
     }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =

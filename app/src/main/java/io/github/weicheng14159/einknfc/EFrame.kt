@@ -16,6 +16,12 @@ class EFrame private constructor(context: Context) {
     val pages = PageBuilder(context, calendarRepo, images)
     val publisher = FramePublisher(pages, collections, File(context.cacheDir, "frames"))
 
+    /**
+     * Held for a whole send (publish + recording what was sent), by the screen and the background
+     * refresh alike, so a refresh can never prune a rotation that is being sent at the same time.
+     */
+    val publishLock = Any()
+
     companion object {
         @Volatile private var instance: EFrame? = null
 
