@@ -48,9 +48,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.weicheng14159.einknfc.FlashState
+import io.github.weicheng14159.einknfc.FrameState
 import io.github.weicheng14159.einknfc.MainViewModel
+import io.github.weicheng14159.einknfc.Output
 import io.github.weicheng14159.einknfc.Source
 import io.github.weicheng14159.einknfc.UiState
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,13 +69,13 @@ fun MainScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
 
-    // Keep the screen awake while a write is in progress.
-    LocalView.current.keepScreenOn = state.flash is FlashState.Writing
+    // Keep the screen awake while a write or upload is in progress.
+    LocalView.current.keepScreenOn = state.flash is FlashState.Writing || state.frame is FrameState.Busy
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("E-Ink NFC") },
+                title = { Text("eFrame") },
                 actions = { TextButton(onClick = { showSettings = true }) { Text("Settings") } },
             )
         },
@@ -82,15 +88,19 @@ fun MainScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            when {
-                !nfcAvailable -> Banner("This phone has no NFC, so it can't update the display.", null, null)
-                !nfcEnabled -> Banner("NFC is turned off.", "Turn on", openNfcSettings)
+            OutputChoice(state.settings.output) { output -> viewModel.update { it.copy(output = output) } }
+            if (state.settings.output == Output.NFC) {
+                when {
+                    !nfcAvailable -> Banner("This phone has no NFC, so it can't update the display.", null, null)
+                    !nfcEnabled -> Banner("NFC is turned off.", "Turn on", openNfcSettings)
+                }
             }
-            PreviewCard(state)
+            PreviewCard(state, viewModel)
             SourceChips(state.settings.source) { source -> viewModel.update { it.copy(source = source) } }
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (state.settings.source) {
+                        Source.COLLECTION -> CollectionPanel(state, viewModel)
                         Source.CALENDAR -> CalendarPanel(state, viewModel)
                         Source.PHOTO -> PhotoPanel(state, viewModel)
                         Source.BING -> DailyImagePanel(state, viewModel, Source.BING)
@@ -106,7 +116,7 @@ fun MainScreen(
         }
     }
 
-    if (showSettings) SettingsSheet(state.settings, viewModel::update) { showSettings = false }
+    if (showSettings) SettingsSheet(state.settings, viewModel::update, state.frame, viewModel::checkFrame) { showSettings = false }
 }
 
 @Composable
@@ -119,9 +129,22 @@ private fun Banner(text: String, action: String?, onAction: (() -> Unit)?) {
     }
 }
 
-/** What the panel will show, plus the tap/write status underneath. */
 @Composable
-private fun PreviewCard(state: UiState) {
+private fun OutputChoice(selected: Output, onSelect: (Output) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        Output.entries.forEachIndexed { i, output ->
+            SegmentedButton(
+                selected = selected == output,
+                onClick = { onSelect(output) },
+                shape = SegmentedButtonDefaults.itemShape(i, Output.entries.size),
+            ) { Text(output.label) }
+        }
+    }
+}
+
+/** What the panel will show, plus the send (Wi-Fi) or tap (NFC) status underneath. */
+@Composable
+private fun PreviewCard(state: UiState, viewModel: MainViewModel) {
     val s = state.settings
     val portrait = s.pageHeight > s.pageWidth
     Card(Modifier.fillMaxWidth()) {
@@ -154,16 +177,52 @@ private fun PreviewCard(state: UiState) {
                 if (state.loading) CircularProgressIndicator()
             }
             Spacer(Modifier.height(16.dp))
-            FlashStatus(state.flash, hasPage = state.preview != null)
+            if (s.output == Output.FRAME) FrameControls(state, viewModel) else FlashStatus(state.flash, hasPage = state.preview != null)
         }
     }
 }
 
 private fun emptyHint(state: UiState) = when (state.settings.source) {
+    Source.COLLECTION -> "Import a folder of pictures below"
     Source.CALENDAR -> "Allow calendar access below to see your schedule"
     Source.PHOTO -> "Choose a photo below"
     Source.BING, Source.NASA -> "Load today's image below"
     Source.NOTE -> "Share a note from Google Keep, or type one below"
+}
+
+/** Status of the Wi-Fi frame plus the send / next buttons. */
+@Composable
+private fun FrameControls(state: UiState, vm: MainViewModel) {
+    val busy = state.frame is FrameState.Busy
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        when (val f = state.frame) {
+            FrameState.Idle -> {
+                StatusTitle(if (state.preview != null) "Ready to send to the frame" else "Nothing to send yet")
+                StatusHint(state.settings.frameUrl.removePrefix("https://").removePrefix("http://"))
+            }
+            is FrameState.Busy -> {
+                StatusTitle(f.label)
+                Spacer(Modifier.height(8.dp))
+                if (f.total > 0) {
+                    LinearProgressIndicator(progress = { f.done / f.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    StatusHint("${f.done} of ${f.total}")
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+            is FrameState.Done -> StatusTitle("✓ ${f.message}", MaterialTheme.colorScheme.primary)
+            is FrameState.Failed -> {
+                StatusTitle("Couldn't update the frame", MaterialTheme.colorScheme.error)
+                StatusHint(f.reason)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        val sendLabel = if (state.settings.source == Source.COLLECTION) "Send rotation to frame" else "Send to frame"
+        PrimaryButton(sendLabel, enabled = !busy && state.preview != null, onClick = vm::sendToFrame)
+        if (state.settings.source == Source.COLLECTION) {
+            OutlinedButton(onClick = vm::frameNext, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Next picture on frame") }
+        }
+    }
 }
 
 @Composable

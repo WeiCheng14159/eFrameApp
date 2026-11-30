@@ -1,23 +1,41 @@
-# E-Ink NFC
+# eFrame
 
 [![Build](https://github.com/WeiCheng14159/waveshare_eink_nfc/actions/workflows/build.yml/badge.svg)](https://github.com/WeiCheng14159/waveshare_eink_nfc/actions/workflows/build.yml)
 
-An Android app that puts your calendar, a photo, or a note on a **Waveshare 7.5" passive NFC e-paper display**.
-The display has no battery. Hold your phone against it and the app powers and rewrites it over NFC.
+An Android app that puts photo collections, your calendar, the picture of the day or a note on Waveshare e-paper, in two ways:
 
-> **Status:** the NFC write sends the same bytes as the reference implementations and is unit-tested against a simulated panel. It has not yet been tried on real hardware.
+- **Wi-Fi frame.** A Raspberry Pi Zero drives a 7.5" SPI e-paper panel. The phone does all the work: fetching, layout, black-and-white conversion. The Pi runs a small, dependency-free server ([`server/`](server/)) that stores the finished 1-bit frames and cycles them on a timer.
+- **NFC tag.** A battery-free Waveshare NFC e-paper panel. Hold the phone against it and the app powers and rewrites it.
+
+```
+ Android phone (eFrame)                         Raspberry Pi Zero (eframe-server)
+ ┌───────────────────────────────┐   HTTPS      ┌───────────────────────────────┐
+ │ collections · calendar · Bing │  Tailscale   │ stores 1-bit frames           │
+ │ NASA · photo · note           │ ───────────► │ playlist + timer              │──► 7.5" e-paper (SPI)
+ │ trim / scale / cut / dither   │  48 KB/frame │ no Pillow, no Flask, stdlib   │
+ └───────────────────────────────┘              └───────────────────────────────┘
+          │ NFC
+          ▼
+ Waveshare NFC e-paper
+```
+
+> **Status:** the NFC write sends the same bytes as the reference implementations and is unit-tested against a simulated panel. The Wi-Fi frame path is tested against an in-process server and the Pi server's own test suite (file backend). Neither has been checked on the physical panels yet.
 
 ![3-day calendar](docs/calendar_3day.png)
 
 ## Features
 
-- **Calendar (main feature).** Your Google, Outlook or Samsung schedule in four layouts: **Today**, **3 days**, **5 days** or **Week**.
+- **Photo collections (default).** Import a folder (for example the zen drawings) or pick photos. The frame rotates through them every 1 min to 1 day, in order or shuffled.
+  - *Ink* style, for drawings and scans, follows the old MyGallery frame: it trims the paper border, scales to fit and cuts at a black-and-white level chosen per picture. On the zen scans it matches MyGallery's output on more than 99% of pixels.
+  - *Photo* style dithers.
+  - Pictures are copied into the app and are not part of this repository.
+- **Calendar.** Your Google, Outlook or Samsung schedule in four layouts: **Today**, **3 days**, **5 days** or **Week**.
   - It reads the calendars already synced to the phone, so there is no sign-in and nothing leaves the device.
   - You choose which calendars to show.
-  - With *Refresh on every tap* on, each tap writes your latest schedule.
+  - On the Wi-Fi frame, a background job redraws it every hour. Over NFC, *Refresh on every NFC tap* writes your latest schedule.
 - **Photo.** Any picture from the Gallery or Files, dithered to black and white.
-- **Bing image of the day** and **NASA Astronomy Picture of the Day**, with an optional caption.
-- **Google Keep note.** In Keep, open a note and tap ⋮ › Send › Send via other apps › **E-Ink NFC**. You can also type a note in the app.
+- **Bing image of the day** and **NASA Astronomy Picture of the Day**, with an optional caption. The hourly job fetches the new picture for the frame.
+- **Google Keep note.** In Keep, open a note and tap ⋮ › Send › Send via other apps › **eFrame**. You can also type a note in the app.
 - **Display settings.**
   - Landscape or portrait mounting, with a 180° flip for upside-down mounts.
   - Inverted colours.
@@ -27,11 +45,32 @@ The display has no battery. Hold your phone against it and the app powers and re
 |---|---|---|
 | ![](docs/calendar_today.png) | ![](docs/calendar_5day.png) | ![](docs/calendar_week.png) |
 
-## Using it
+## Setting up the Wi-Fi frame
 
-1. Open the app and choose a source (Calendar, Photo, Bing, NASA or Note). The preview shows exactly what will be written.
+1. **Pi.** Deploy the server from this repo: `./server/deploy/deploy.sh rpi0-epd0`. It replaces the old MyGallery service only if you pass `--replace-mygallery`.
+   - The script prints the access token.
+   - It publishes the server at `https://rpi0-epd0.tail22f2eb.ts.net/` with `tailscale serve`.
+   - See [server/README.md](server/README.md) for details.
+2. **Phone.** Install and connect the Tailscale app, so the `…ts.net` name resolves.
+3. **App.** Open Settings › *Wi-Fi frame*, paste the token and tap *Test connection*. The panel size is read from the Pi.
+4. **Zen pictures.** Copy the folder to the phone, then tap *Collection › Import folder* and pick it:
+
+   ```bash
+   adb push ~/git/e-Paper/python/zen_img /sdcard/Pictures/zen_img
+   ```
+5. Tap **Send rotation to frame**.
+   - The first send uploads every picture, about 48 KB each before gzip.
+   - Later sends upload only pictures the Pi doesn't already have.
+
+After that the Pi rotates on its own, with the phone off. Any other source (calendar, Bing, NASA, photo, note) is sent as a single page. With *Keep the frame up to date* on, the calendar and picture-of-the-day pages are refreshed hourly in the background.
+
+The frame's API is documented in [docs/frame-api.md](docs/frame-api.md).
+
+## Using it over NFC
+
+1. Switch the output to **NFC tag** and choose a source. The preview shows exactly what will be written.
 2. Hold the phone flat against the back of the display, over the NFC antenna.
-3. Keep it still until the phone buzzes. A progress bar shows the write.
+3. Keep it still until the phone buzzes. A progress bar shows the write. With a collection, each tap writes the next picture.
 
 **Outlook calendars:** in the Outlook app, go to Settings › your account › turn on **Sync calendars**. Outlook events then appear in Android's calendar list.
 **NASA "rate limited":** the shared `DEMO_KEY` allows only a few requests per hour. Get a free key at [api.nasa.gov](https://api.nasa.gov) and paste it in Settings.
@@ -74,7 +113,9 @@ Without these, `assembleRelease` produces an unsigned APK that Android will not 
 
 ### CI/CD
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) runs the unit tests and builds a signed release APK on every push and pull request. The APK is available as a workflow artifact.
+- [`.github/workflows/build.yml`](.github/workflows/build.yml) runs the Android unit tests and builds a signed release APK on every push and pull request. The APK is available as a workflow artifact.
+- [`.github/workflows/server.yml`](.github/workflows/server.yml) lints and tests the Pi server (ruff, black, pytest with at least 80% coverage).
+- Work happens on feature branches and is merged to `main` through pull requests.
 
 Pushing a version tag publishes a GitHub Release with the APK attached:
 
@@ -96,13 +137,18 @@ CI reads the signing key from four repository secrets:
 ```
 app/src/main/java/io/github/weicheng14159/einknfc/
 ├── MainActivity.kt        NFC reader mode, share-intent handling
-├── MainViewModel.kt       state, rendering pipeline, flashing
-├── Settings.kt            preferences
+├── MainViewModel.kt       state, preview, NFC writes, frame sends
+├── EFrame.kt              app-wide objects shared with the background job
+├── Settings.kt            preferences (the frame token is kept out of backups)
+├── collection/            photo collections, folder import
+├── frame/                 frame server client, sync, publisher, hourly refresh
 ├── epd/                   Waveshare NFC protocol, frame encoding, panel table
-├── image/                 decode / fit / rotate / dither
-├── render/                calendar, note and photo page layouts
-├── source/                calendar provider, Bing & NASA feeds
+├── image/                 decode / fit / rotate / dither, zen "ink" pipeline
+├── render/                calendar, note and photo layouts, PageBuilder
+├── source/                calendar provider, Bing & NASA feeds, image cache
 └── ui/                    Jetpack Compose screens
+server/                    Raspberry Pi frame server (Python, stdlib only)
+docs/frame-api.md          phone ↔ Pi HTTP contract
 ```
 
 ## How the NFC protocol works
