@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A black e-paper frame showing a calendar grid. 108dp canvas, 72dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#000000" android:pathData="M26,34h56a4,4 0,0 1,4 4v32a4,4 0,0 1,-4 4h-56a4,4 0,0 1,-4 -4v-32a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M27,45h54v24h-54z" />
+    <path android:fillColor="#000000" android:pathData="M31,49h14v4h-14zM47,49h14v4h-14zM63,49h14v4h-14zM31,57h14v8h-14zM63,57h14v4h-14z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M30,38h22v4h-22z" />
+</vector>
