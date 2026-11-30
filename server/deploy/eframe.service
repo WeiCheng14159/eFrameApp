@@ -1,0 +1,23 @@
+[Unit]
+Description=eFrame e-paper frame server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wei
+SupplementaryGroups=spi gpio
+WorkingDirectory=/home/wei/eframe-server
+Environment=PYTHONPATH=/home/wei/eframe-server/src
+Environment=PYTHONUNBUFFERED=1
+# EFRAME_TOKEN and any other EFRAME_* settings; created by deploy.sh (mode 600).
+EnvironmentFile=/home/wei/.config/eframe/env
+ExecStart=/usr/bin/python3 -m eframe_server
+Restart=always
+RestartSec=8
+# SIGTERM lets the server finish a refresh and put the panel to sleep.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
