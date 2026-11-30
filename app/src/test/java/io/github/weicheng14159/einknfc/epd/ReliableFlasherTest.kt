@@ -39,8 +39,10 @@ class ReliableFlasherTest {
     @Test
     fun `a clean write uses one connection`() {
         val link = FakeLink()
+        var opens = 0
         val attempts = mutableListOf<Int>()
-        flasher().flash({ link }, model, frame) { e -> if (e is FlashEvent.Progress) attempts += e.attempt }
+        flasher().flash({ opens++; link }, model, frame) { e -> if (e is FlashEvent.Progress) attempts += e.attempt }
+        assertEquals(1, opens)
         assertEquals(model.chunkCount, link.dataPackets)
         assertTrue(link.closed)
         assertEquals(setOf(1), attempts.toSet())
@@ -81,10 +83,26 @@ class ReliableFlasherTest {
 
     @Test
     fun `gives up after the last attempt with the last error`() {
-        val error = assertThrows(IOException::class.java) {
-            flasher(attempts = 3).flash({ FakeLink(dropAfter = 5) }, model, frame) {}
+        var opens = 0
+        val open = {
+            opens++
+            val n = opens
+            PanelLink.of { throw IOException("drop $n") }
         }
-        assertEquals("Tag was lost.", error.message)
+        val error = assertThrows(IOException::class.java) { flasher(attempts = 3).flash(open, model, frame) {} }
+        assertEquals(3, opens)
+        assertEquals("drop 3", error.message)
+    }
+
+    @Test
+    fun `a first tap that cannot connect fails straight away`() {
+        val time = FakeTime()
+        var opens = 0
+        assertThrows(IOException::class.java) {
+            flasher(time).flash({ opens++; throw IOException("Tag out of date") }, model, frame) {}
+        }
+        assertEquals(1, opens)
+        assertEquals(0L, time.now)
     }
 
     @Test
@@ -134,8 +152,83 @@ class ReliableFlasherTest {
     }
 
     @Test
+    fun `a rejected refresh is not written again`() {
+        var opens = 0
+        val open = {
+            opens++
+            PanelLink.of { cmd -> if (cmd[1] == 0x09.toByte()) byteArrayOf(1, 0) else byteArrayOf(0, 0) }
+        }
+        val error = assertThrows(FlashException::class.java) { flasher().flash(open, model, frame) {} }
+        assertTrue(error.afterRefresh)
+        assertEquals(1, opens)
+    }
+
+    @Test
+    fun `a wrong panel type is reported once, not retried`() {
+        var opens = 0
+        val open = {
+            opens++
+            PanelLink.of { cmd -> if (cmd[1] == 0x00.toByte()) byteArrayOf(1, 0) else byteArrayOf(0, 0) }
+        }
+        val error = assertThrows(FlashException::class.java) { flasher().flash(open, model, frame) {} }
+        assertTrue(error.message!!.contains("display model"))
+        assertEquals(1, opens)
+    }
+
+    @Test
     fun `the reconnect window outlasts Android's presence check`() {
         assertTrue(ReliableFlasher.RECONNECT_WINDOW_MS > ReliableFlasher.PRESENCE_CHECK_DELAY_MS)
+        assertTrue("longer than the pause after refresh", ReliableFlasher.PRESENCE_CHECK_DELAY_MS > 2_000)
+    }
+
+    // ------------------------------------------------------------------ FreshTagOpener
+
+    private class Tag(val name: String)
+
+    @Test
+    fun `opener gives a tag one reconnect, then leaves it alone`() {
+        val tagA = Tag("a")
+        val touched = mutableListOf<String>()
+        val opener = FreshTagOpener({ tagA }) { t -> touched += t.name; FakeLink() }
+        opener()
+        opener()
+        repeat(5) { assertThrows(IOException::class.java) { opener() } }
+        assertEquals(listOf("a", "a"), touched)
+    }
+
+    @Test
+    fun `opener stops touching a tag that failed to connect`() {
+        val tagA = Tag("a")
+        var touches = 0
+        val opener = FreshTagOpener({ tagA }) { touches++; throw SecurityException("Tag is out of date") }
+        assertThrows(SecurityException::class.java) { opener() }
+        repeat(5) { assertThrows(IOException::class.java) { opener() } }
+        assertEquals(1, touches)
+    }
+
+    @Test
+    fun `opener switches to the tag Android hands over next`() {
+        var current: Tag? = Tag("a")
+        val touched = mutableListOf<String>()
+        val opener = FreshTagOpener({ current }) { t -> touched += t.name; if (t.name == "a") throw IOException("lost") else FakeLink() }
+        assertThrows(IOException::class.java) { opener() }
+        assertThrows(IOException::class.java) { opener() } // still the stale tag
+        current = Tag("b")
+        opener()
+        assertEquals(listOf("a", "b"), touched)
+    }
+
+    @Test
+    fun `a drop is recovered through a newly discovered tag`() {
+        val time = FakeTime()
+        val stale = Tag("old")
+        val fresh = Tag("new")
+        val good = FakeLink()
+        val opener = FreshTagOpener({ if (time.now < 3_000) stale else fresh }) { t ->
+            if (t === stale) FakeLink(dropAfter = 30) else good
+        }
+        flasher(time).flash(opener, model, frame) {}
+        assertEquals(model.chunkCount, good.dataPackets)
     }
 
     @Test

@@ -357,6 +357,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     NfcFlasher.flash(currentTag::get, s.model, frame, onEvent = ::onFlashEvent)
                 } catch (e: IOException) {
                     Log.w(TAG, "Flash failed", e)
+                    if (e is FlashException && e.afterRefresh) {
+                        // The panel is probably drawing this page and will re-appear when done;
+                        // the cooldown stops that from starting a second full write.
+                        lastFlashed = key
+                        lastSuccessAt.set(System.currentTimeMillis())
+                    }
                     fail(friendlyFlash(e))
                     return@launch
                 }
@@ -392,8 +398,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun friendlyFlash(e: IOException): String = when {
-        e is FlashException && e.message.orEmpty().contains("select type") ->
-            "The display didn't accept the panel type. Check the display model in Settings."
         e is FlashException -> e.message.orEmpty()
         else -> "Lost contact with the display. Rest the phone flat on the NFC mark, keep it still, and tap again."
     }

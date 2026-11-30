@@ -18,10 +18,9 @@ object NfcFlasher {
         frame: ByteArray,
         flasher: ReliableFlasher = ReliableFlasher(),
         onEvent: (FlashEvent) -> Unit,
-    ) = flasher.flash({ open(currentTag()) }, model, frame, onEvent)
+    ) = flasher.flash(FreshTagOpener(currentTag, open = ::open), model, frame, onEvent)
 
-    private fun open(tag: Tag?): PanelLink {
-        if (tag == null) throw java.io.IOException("No display in range")
+    private fun open(tag: Tag): PanelLink {
         val nfcA = NfcA.get(tag) ?: throw FlashException("This tag is not an NFC-A e-paper display", retryable = false)
         try {
             nfcA.connect()
