@@ -3,6 +3,15 @@ package io.github.weicheng14159.einknfc.epd
 import java.io.Closeable
 import java.io.IOException
 
+/** What a write is doing, for the status line and the log. */
+sealed interface FlashEvent {
+    /** [percent] of attempt number [attempt] (1-based). */
+    data class Progress(val percent: Int, val attempt: Int) : FlashEvent
+
+    /** Attempt [failedAttempt] broke at [percent]%; waiting for the display to come back. */
+    data class Retrying(val failedAttempt: Int, val percent: Int, val cause: IOException) : FlashEvent
+}
+
 /** An open connection to a panel. Closing it releases the NFC link. */
 interface PanelLink : Transceiver, Closeable {
     companion object {
@@ -36,32 +45,27 @@ class ReliableFlasher(
         require(maxAttempts >= 1) { "maxAttempts must be at least 1" }
     }
 
-    /**
-     * Blocking: call from a background thread.
-     * @param onProgress percent of the current attempt, and the attempt number (1-based).
-     */
-    fun flash(
-        open: () -> PanelLink,
-        model: DisplayModel,
-        frame: ByteArray,
-        onProgress: (percent: Int, attempt: Int) -> Unit,
-    ) {
-        var lastError: IOException? = null
+    /** Blocking: call from a background thread. Throws the last error once every attempt has failed. */
+    fun flash(open: () -> PanelLink, model: DisplayModel, frame: ByteArray, onEvent: (FlashEvent) -> Unit) {
         for (attempt in 1..maxAttempts) {
             val link = connect(open)
-            onProgress(0, attempt)
+            var percent = 0
+            onEvent(FlashEvent.Progress(0, attempt))
             try {
-                link.use { WaveshareProtocol(guarded(it), sleep).write(model, frame) { p -> onProgress(p, attempt) } }
+                link.use {
+                    WaveshareProtocol(guarded(it), sleep).write(model, frame) { p ->
+                        percent = p
+                        onEvent(FlashEvent.Progress(p, attempt))
+                    }
+                }
                 return
-            } catch (e: FlashException) {
-                if (!e.retryable) throw e
-                lastError = e
             } catch (e: IOException) {
-                lastError = e
+                if ((e is FlashException && !e.retryable) || attempt == maxAttempts) throw e
+                onEvent(FlashEvent.Retrying(attempt, percent, e))
             }
             sleep(SETTLE_MS) // let the panel lose power and reset before starting over
         }
-        throw lastError!!
+        error("unreachable")
     }
 
     /** Opens a link, waiting up to [reconnectWindowMs] for the panel to come back after a drop. */
@@ -82,7 +86,15 @@ class ReliableFlasher(
 
     companion object {
         const val MAX_ATTEMPTS = 4
-        const val RECONNECT_WINDOW_MS = 6_000L
+        /**
+         * How often Android checks that a tag is still there. After a drop it only notices the
+         * tag left - and can hand us the re-appearing one - on the next check, so the reconnect
+         * window must be longer than this.
+         */
+        const val PRESENCE_CHECK_DELAY_MS = 10_000
+
+        /** Wait one presence check plus a margin for the display to come back. */
+        const val RECONNECT_WINDOW_MS = PRESENCE_CHECK_DELAY_MS + 3_000L
         private const val RECONNECT_POLL_MS = 200L
         private const val SETTLE_MS = 300L
 

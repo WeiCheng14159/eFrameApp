@@ -71,7 +71,7 @@ fun MainScreen(
     var showSettings by remember { mutableStateOf(false) }
 
     // Keep the screen awake while a write or upload is in progress.
-    LocalView.current.keepScreenOn = state.flash is FlashState.Writing || state.frame is FrameState.Busy
+    LocalView.current.keepScreenOn = state.flash is FlashState.Writing || state.flash is FlashState.Reconnecting || state.frame is FrameState.Busy
 
     Scaffold(
         topBar = {
@@ -239,6 +239,12 @@ private fun FlashStatus(flash: FlashState, hasPage: Boolean) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(progress = { flash.percent / 100f }, modifier = Modifier.fillMaxWidth())
                 StatusHint(if (flash.attempt > 1) "${flash.percent}% · attempt ${flash.attempt} of ${ReliableFlasher.MAX_ATTEMPTS}" else "${flash.percent}%")
+            }
+            is FlashState.Reconnecting -> {
+                StatusTitle("Lost contact — put the phone back on the display", MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                StatusHint("It will start again by itself (attempt ${flash.nextAttempt} of ${ReliableFlasher.MAX_ATTEMPTS})")
             }
             is FlashState.Done -> {
                 StatusTitle("✓ Display updated at ${flash.time}", MaterialTheme.colorScheme.primary)

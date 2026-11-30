@@ -40,7 +40,7 @@ class ReliableFlasherTest {
     fun `a clean write uses one connection`() {
         val link = FakeLink()
         val attempts = mutableListOf<Int>()
-        flasher().flash({ link }, model, frame) { _, attempt -> attempts += attempt }
+        flasher().flash({ link }, model, frame) { e -> if (e is FlashEvent.Progress) attempts += e.attempt }
         assertEquals(model.chunkCount, link.dataPackets)
         assertTrue(link.closed)
         assertEquals(setOf(1), attempts.toSet())
@@ -53,7 +53,7 @@ class ReliableFlasherTest {
         val links = ArrayDeque(listOf(first, second))
         val attempts = mutableListOf<Int>()
 
-        flasher().flash({ links.removeFirst() }, model, frame) { _, attempt -> attempts += attempt }
+        flasher().flash({ links.removeFirst() }, model, frame) { e -> if (e is FlashEvent.Progress) attempts += e.attempt }
 
         assertTrue(first.closed)
         assertEquals(0x0D.toByte(), second.sent.first()[1]) // starts again with "init"
@@ -74,7 +74,7 @@ class ReliableFlasherTest {
                 else -> good
             }
         }
-        flasher(time).flash(open, model, frame) { _, _ -> }
+        flasher(time).flash(open, model, frame) {}
         assertEquals(model.chunkCount, good.dataPackets)
         assertTrue(opens > 2)
     }
@@ -82,7 +82,7 @@ class ReliableFlasherTest {
     @Test
     fun `gives up after the last attempt with the last error`() {
         val error = assertThrows(IOException::class.java) {
-            flasher(attempts = 3).flash({ FakeLink(dropAfter = 5) }, model, frame) { _, _ -> }
+            flasher(attempts = 3).flash({ FakeLink(dropAfter = 5) }, model, frame) {}
         }
         assertEquals("Tag was lost.", error.message)
     }
@@ -94,7 +94,7 @@ class ReliableFlasherTest {
         val lost = IOException("Tag out of date")
         val open = { if (opens++ == 0) FakeLink(dropAfter = 10) else throw lost }
         val error = assertThrows(IOException::class.java) {
-            flasher(time).flash(open, model, frame) { _, _ -> }
+            flasher(time).flash(open, model, frame) {}
         }
         assertSame(lost, error)
         assertTrue("gave up after the window", time.now in 2_000L..4_000L)
@@ -105,16 +105,44 @@ class ReliableFlasherTest {
         var opens = 0
         val open = { opens++; FakeLink(busyReply = byteArrayOf(0, 0)) }
         assertThrows(FlashException::class.java) {
-            flasher().flash(open, model, frame) { _, _ -> }
+            flasher().flash(open, model, frame) {}
         }
         assertEquals(1, opens)
+    }
+
+    @Test
+    fun `a retry is reported with where the write broke`() {
+        val links = ArrayDeque(listOf(FakeLink(dropAfter = 60), FakeLink()))
+        val events = mutableListOf<FlashEvent>()
+        flasher().flash({ links.removeFirst() }, model, frame) { events += it }
+        val retry = events.filterIsInstance<FlashEvent.Retrying>().single()
+        assertEquals(1, retry.failedAttempt)
+        assertTrue("broke during the image data", retry.percent in 1..89)
+        assertEquals(FlashEvent.Progress(100, 2), events.last())
+    }
+
+    @Test
+    fun `a drop on the refresh command is not written again`() {
+        var opens = 0
+        val open = {
+            opens++
+            PanelLink.of { cmd -> if (cmd[1] == 0x09.toByte()) throw IOException("Tag was lost.") else byteArrayOf(0, 0) }
+        }
+        val error = assertThrows(FlashException::class.java) { flasher().flash(open, model, frame) {} }
+        assertEquals(false, error.retryable)
+        assertEquals(1, opens)
+    }
+
+    @Test
+    fun `the reconnect window outlasts Android's presence check`() {
+        assertTrue(ReliableFlasher.RECONNECT_WINDOW_MS > ReliableFlasher.PRESENCE_CHECK_DELAY_MS)
     }
 
     @Test
     fun `a tag that is not a display is not retried`() {
         var opens = 0
         val open: () -> PanelLink = { opens++; throw FlashException("not an NFC-A display", retryable = false) }
-        assertThrows(FlashException::class.java) { flasher().flash(open, model, frame) { _, _ -> } }
+        assertThrows(FlashException::class.java) { flasher().flash(open, model, frame) {} }
         assertEquals(1, opens)
     }
 
@@ -126,7 +154,7 @@ class ReliableFlasherTest {
             if (opens == 1) PanelLink.of { cmd -> if (cmd[1] == 0x03.toByte()) byteArrayOf(1, 0) else byteArrayOf(0, 0) }
             else FakeLink()
         }
-        flasher().flash(open, model, frame) { _, _ -> }
+        flasher().flash(open, model, frame) {}
         assertEquals(2, opens)
     }
 
@@ -134,7 +162,7 @@ class ReliableFlasherTest {
     fun `runtime errors from a stale tag count as a lost link`() {
         val stale = PanelLink.of { throw SecurityException("Permission Denial: Tag is out of date") }
         var opens = 0
-        flasher().flash({ if (opens++ == 0) stale else FakeLink() }, model, frame) { _, _ -> }
+        flasher().flash({ if (opens++ == 0) stale else FakeLink() }, model, frame) {}
         assertEquals(2, opens)
     }
 }

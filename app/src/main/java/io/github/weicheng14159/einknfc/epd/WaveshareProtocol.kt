@@ -73,7 +73,15 @@ class WaveshareProtocol(
         }
 
         command("data done", 0x18); sleep(200)
-        command("refresh", 0x09)
+        try {
+            command("refresh", 0x09)
+        } catch (e: FlashException) {
+            throw e
+        } catch (e: IOException) {
+            // The panel may already be drawing (refresh draws the most power, so this is a
+            // common drop point). Writing everything again would only start a second refresh.
+            throw FlashException("Lost contact as the display started refreshing. If the picture didn't change, tap again.", retryable = false)
+        }
         onProgress(92)
         // From here on the panel is drawing; any failure must not trigger a second full write.
         try {

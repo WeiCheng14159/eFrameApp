@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.weicheng14159.einknfc.collection.CollectionStore
 import io.github.weicheng14159.einknfc.collection.FolderImport
+import io.github.weicheng14159.einknfc.epd.FlashEvent
 import io.github.weicheng14159.einknfc.epd.FlashException
 import io.github.weicheng14159.einknfc.epd.FrameEncoder
 import io.github.weicheng14159.einknfc.epd.NfcFlasher
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
@@ -42,6 +44,8 @@ sealed interface FlashState {
     data object Waiting : FlashState
     /** [attempt] > 1 means the link dropped and the write started over. */
     data class Writing(val percent: Int, val attempt: Int = 1) : FlashState
+    /** The link dropped; waiting for the display to come back before writing again. */
+    data class Reconnecting(val nextAttempt: Int) : FlashState
     data class Done(val time: String) : FlashState
     data class Failed(val reason: String) : FlashState
 }
@@ -349,8 +353,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val panel = Bitmaps.rotate(page, s.orientation.degrees)
                 val frame = FrameEncoder.encode(s.model, Bitmaps.pixels(panel))
-                NfcFlasher.flash(currentTag::get, s.model, frame) { p, attempt ->
-                    _state.update { it.copy(flash = FlashState.Writing(p, attempt)) }
+                try {
+                    NfcFlasher.flash(currentTag::get, s.model, frame, onEvent = ::onFlashEvent)
+                } catch (e: IOException) {
+                    Log.w(TAG, "Flash failed", e)
+                    fail(friendlyFlash(e))
+                    return@launch
                 }
                 lastFlashed = key
                 lastSuccessAt.set(System.currentTimeMillis())
@@ -372,12 +380,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         vibrate(success = false)
     }
 
-    private fun friendly(e: Exception): String = when {
+    private fun onFlashEvent(event: FlashEvent) {
+        val flash = when (event) {
+            is FlashEvent.Progress -> FlashState.Writing(event.percent, event.attempt)
+            is FlashEvent.Retrying -> {
+                Log.w(TAG, "NFC attempt ${event.failedAttempt} broke at ${event.percent}%; retrying", event.cause)
+                FlashState.Reconnecting(event.failedAttempt + 1)
+            }
+        }
+        _state.update { it.copy(flash = flash) }
+    }
+
+    private fun friendlyFlash(e: IOException): String = when {
         e is FlashException && e.message.orEmpty().contains("select type") ->
             "The display didn't accept the panel type. Check the display model in Settings."
         e is FlashException -> e.message.orEmpty()
-        e is java.io.IOException ->
-            "Lost contact with the display. Rest the phone flat on the NFC mark, keep it still, and tap again."
+        else -> "Lost contact with the display. Rest the phone flat on the NFC mark, keep it still, and tap again."
+    }
+
+    private fun friendly(e: Exception): String = when {
         e.message.isNullOrBlank() -> e.javaClass.simpleName
         else -> e.message!!
     }

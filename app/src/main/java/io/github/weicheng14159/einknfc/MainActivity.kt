@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.IntentCompat
+import io.github.weicheng14159.einknfc.epd.ReliableFlasher
 import io.github.weicheng14159.einknfc.ui.AppTheme
 import io.github.weicheng14159.einknfc.ui.MainScreen
 
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
             this,
             viewModel::onTagDiscovered,
             NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
-            Bundle().apply { putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 10_000) },
+            Bundle().apply { putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, ReliableFlasher.PRESENCE_CHECK_DELAY_MS) },
         )
     }
 

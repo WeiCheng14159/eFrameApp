@@ -17,8 +17,8 @@ object NfcFlasher {
         model: DisplayModel,
         frame: ByteArray,
         flasher: ReliableFlasher = ReliableFlasher(),
-        onProgress: (percent: Int, attempt: Int) -> Unit,
-    ) = flasher.flash({ open(currentTag()) }, model, frame, onProgress)
+        onEvent: (FlashEvent) -> Unit,
+    ) = flasher.flash({ open(currentTag()) }, model, frame, onEvent)
 
     private fun open(tag: Tag?): PanelLink {
         if (tag == null) throw java.io.IOException("No display in range")
