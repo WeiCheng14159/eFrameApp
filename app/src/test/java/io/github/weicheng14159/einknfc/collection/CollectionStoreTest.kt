@@ -60,4 +60,36 @@ class CollectionStoreTest {
         assertEquals("Photos", CollectionStore.safeName("  ..  "))
         assertEquals(listOf("01_Kidney", "02_Liver", "10_Blood"), listOf("10_Blood", "02_Liver", "01_Kidney").sortedWith(NaturalOrder))
     }
+
+    @Test
+    fun `long names are shortened but keep their extension`() {
+        val long = "Folder__Sub__" + "x".repeat(120) + ".jpg"
+        val stored = add("zen", long)
+        assertTrue(stored.name.endsWith(".jpg"))
+        assertTrue(stored.name.length <= 80)
+        assertEquals(1, store.get("zen")!!.images.size)
+    }
+
+    @Test
+    fun `re-importing finds identical copies under suffixed names too`() {
+        add("zen", "a.jpg", "one"); add("zen", "a.jpg", "two")
+        add("zen", "a.jpg", "two"); add("zen", "a.jpg", "one")
+        assertEquals(2, store.get("zen")!!.images.size)
+    }
+
+    @Test
+    fun `stale or unknown chosen names fall back to every collection`() {
+        add("a", "1.jpg"); add("b", "2.jpg")
+        assertEquals(2, store.rotation(setOf("gone")).size)
+        assertEquals(listOf("2.jpg"), store.rotation(setOf("gone", "b")).map { it.name })
+    }
+
+    @Test
+    fun `delete refuses paths outside the store`() {
+        add("a", "1.jpg")
+        assertFalse(store.delete(".."))
+        assertFalse(store.delete("."))
+        assertFalse(store.delete("a/.."))
+        assertTrue(tmp.root.resolve("a").isDirectory)
+    }
 }

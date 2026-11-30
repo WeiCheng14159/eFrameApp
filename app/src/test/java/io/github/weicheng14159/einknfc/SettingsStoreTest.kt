@@ -52,4 +52,21 @@ class SettingsStoreTest {
         assertEquals("6 h", rotationLabel(360))
         assertEquals("1 day", rotationLabel(1440))
     }
+
+    @Test
+    fun `NFC-only installs stay on NFC after upgrading`() {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().putString("model", "EPD_7IN5").putString("source", "CALENDAR").commit()
+        val s = SettingsStore(context).load()
+        assertEquals(Output.NFC, s.output)
+        assertEquals(Source.CALENDAR, s.source)
+    }
+
+    @Test
+    fun `the sent snapshot is stored separately`() {
+        val sent = SettingsStore(context, SettingsStore.SENT_FILE)
+        assertFalse(sent.exists())
+        sent.save(Settings(source = Source.CALENDAR))
+        assertEquals(Source.CALENDAR, sent.load().source)
+        assertEquals(Source.COLLECTION, SettingsStore(context).load().source)
+    }
 }

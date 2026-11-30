@@ -62,7 +62,13 @@ object FolderImport {
         return copied
     }
 
-    /** The folder's own name, used as the default collection name. */
-    fun folderName(treeUri: Uri): String =
-        DocumentsContract.getTreeDocumentId(treeUri).substringAfterLast(':').substringAfterLast('/').ifBlank { "Photos" }
+    /** The folder's display name, used as the collection name. */
+    fun folderName(context: Context, treeUri: Uri): String {
+        val rootDoc = DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+        val name = runCatching {
+            context.contentResolver.query(rootDoc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+        return CollectionStore.safeName(name ?: DocumentsContract.getTreeDocumentId(treeUri).substringAfterLast(':').substringAfterLast('/'))
+    }
 }

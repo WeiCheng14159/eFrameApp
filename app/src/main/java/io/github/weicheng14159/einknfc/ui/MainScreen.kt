@@ -116,7 +116,7 @@ fun MainScreen(
         }
     }
 
-    if (showSettings) SettingsSheet(state.settings, viewModel::update, viewModel::checkFrame) { showSettings = false }
+    if (showSettings) SettingsSheet(state.settings, viewModel::update, state.frame, viewModel::checkFrame) { showSettings = false }
 }
 
 @Composable

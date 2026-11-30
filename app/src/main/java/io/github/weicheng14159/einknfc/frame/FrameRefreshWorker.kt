@@ -17,33 +17,41 @@ import io.github.weicheng14159.einknfc.Source
 import io.github.weicheng14159.einknfc.source.DailyImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Keeps time-dependent pages on the frame current while the app is closed: re-draws the calendar and
- * fetches the new picture of the day, then pushes the frame. An unchanged page has the same id, so
- * nothing is uploaded and the panel isn't refreshed.
+ * Keeps a time-dependent page on the frame current while the app is closed. It redraws exactly what
+ * was last *sent* (not whatever is selected on screen): the calendar, or the new picture of the day.
+ * An unchanged page keeps its id, so nothing is uploaded and the panel isn't refreshed.
  */
 class FrameRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val store = SettingsStore(applicationContext)
-        val s = store.load()
-        if (!FrameRefresh.wanted(s)) return@withContext Result.success()
+        val sent = FrameRefresh.sentSettings(applicationContext) ?: return@withContext Result.success()
+        if (!FrameRefresh.wanted(sent)) return@withContext Result.success()
         val app = EFrame.from(applicationContext)
+        if (sent.source == Source.CALENDAR && !app.pages.hasCalendarPermission()) {
+            Log.w(TAG, "Calendar permission was revoked; not refreshing")
+            return@withContext Result.failure()
+        }
         try {
-            refreshDailyImage(app, s)
-            val result = app.publisher.publish(s, FrameClient(s.frameUrl, s.frameToken))
-            store.save(result.applyTo(store.load()))
+            refreshDailyImage(app, sent)
+        } catch (e: IOException) {
+            Log.w(TAG, "Picture of the day unavailable; will retry", e)
+            return@withContext Result.retry()
+        }
+        try {
+            val result = app.publisher.publish(sent, FrameClient(sent.frameUrl, sent.frameToken))
+            SettingsStore(applicationContext, SettingsStore.SENT_FILE).save(result.applyTo(sent))
             Log.i(TAG, "Frame refreshed (${result.uploaded} new frame(s))")
             Result.success()
         } catch (e: FrameException) {
             Log.w(TAG, "Frame refresh failed", e)
-            // Network trouble is worth retrying; an auth or server error won't fix itself.
-            if (e.status == null) Result.retry() else Result.failure()
+            if (e.transient) Result.retry() else Result.failure()
         } catch (e: Exception) {
             Log.w(TAG, "Frame refresh failed", e)
-            Result.retry()
+            Result.failure()
         }
     }
 
@@ -63,21 +71,40 @@ class FrameRefreshWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 }
 
-/** Schedules or cancels [FrameRefreshWorker] to match the settings. */
+/** Remembers what was last sent to the frame and schedules or cancels [FrameRefreshWorker] for it. */
 object FrameRefresh {
     private const val WORK_NAME = "frame-refresh"
     private val REFRESHED_SOURCES = setOf(Source.CALENDAR, Source.BING, Source.NASA)
 
-    fun wanted(s: Settings): Boolean =
-        s.autoRefresh && s.output == Output.FRAME && s.source in REFRESHED_SOURCES && s.frameToken.isNotBlank()
+    fun wanted(sent: Settings): Boolean =
+        sent.autoRefresh && sent.output == Output.FRAME && sent.source in REFRESHED_SOURCES && sent.frameToken.isNotBlank()
 
-    fun schedule(context: Context, s: Settings) {
+    /**
+     * What was last sent, with today's connection details and auto-refresh switch from the live
+     * settings. Null if nothing has been sent yet.
+     */
+    fun sentSettings(context: Context): Settings? {
+        val sentStore = SettingsStore(context, SettingsStore.SENT_FILE)
+        if (!sentStore.exists()) return null
+        val live = SettingsStore(context).load()
+        return sentStore.load().copy(frameUrl = live.frameUrl, frameToken = live.frameToken, autoRefresh = live.autoRefresh)
+    }
+
+    /** Records a successful send and (re)schedules the refresh for it. */
+    fun recordSent(context: Context, sent: Settings) {
+        SettingsStore(context, SettingsStore.SENT_FILE).save(sent)
+        schedule(context)
+    }
+
+    fun schedule(context: Context) {
         val work = WorkManager.getInstance(context)
-        if (!wanted(s)) {
+        val sent = sentSettings(context)
+        if (sent == null || !wanted(sent)) {
             work.cancelUniqueWork(WORK_NAME)
             return
         }
         val request = PeriodicWorkRequestBuilder<FrameRefreshWorker>(1, TimeUnit.HOURS)
+            .setInitialDelay(1, TimeUnit.HOURS) // the page was just sent
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         work.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)

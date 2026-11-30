@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.weicheng14159.einknfc.FrameState
 import io.github.weicheng14159.einknfc.Orientation
 import io.github.weicheng14159.einknfc.Settings
 import io.github.weicheng14159.einknfc.epd.DisplayModel
@@ -39,6 +40,7 @@ import io.github.weicheng14159.einknfc.epd.DisplayModel
 internal fun SettingsSheet(
     settings: Settings,
     update: ((Settings) -> Settings) -> Unit,
+    frame: FrameState,
     checkFrame: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -53,7 +55,7 @@ internal fun SettingsSheet(
         ) {
             Text("Settings", style = MaterialTheme.typography.titleLarge)
 
-            FrameSettings(settings, update, checkFrame)
+            FrameSettings(settings, update, frame, checkFrame)
 
             HorizontalDivider()
             SectionTitle("NFC display")
@@ -86,7 +88,7 @@ internal fun SettingsSheet(
 }
 
 @Composable
-private fun FrameSettings(settings: Settings, update: ((Settings) -> Settings) -> Unit, checkFrame: () -> Unit) {
+private fun FrameSettings(settings: Settings, update: ((Settings) -> Settings) -> Unit, frame: FrameState, checkFrame: () -> Unit) {
     var showToken by remember { mutableStateOf(false) }
     SectionTitle("Wi-Fi frame")
     Hint("The Raspberry Pi frame server. Over Tailscale use its https://…ts.net address; the phone needs the Tailscale app connected.")
@@ -108,7 +110,13 @@ private fun FrameSettings(settings: Settings, update: ((Settings) -> Settings) -
         trailingIcon = { TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") } },
     )
     Hint("The token is printed by the Pi's deploy script, and stored in ~/.config/eframe/env on the Pi.")
-    OutlinedButton(onClick = checkFrame, modifier = Modifier.fillMaxWidth()) { Text("Test connection") }
+    OutlinedButton(onClick = checkFrame, enabled = frame !is FrameState.Busy, modifier = Modifier.fillMaxWidth()) { Text("Test connection") }
+    when (frame) {
+        is FrameState.Busy -> Hint(frame.label)
+        is FrameState.Done -> Text("✓ ${frame.message}", color = MaterialTheme.colorScheme.primary)
+        is FrameState.Failed -> Text(frame.reason, color = MaterialTheme.colorScheme.error)
+        FrameState.Idle -> Unit
+    }
 
     SectionTitle("Frame orientation")
     Hint("How the frame hangs. The MyGallery frame is “Portrait ↻”.")

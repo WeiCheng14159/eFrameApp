@@ -17,12 +17,17 @@ class CollectionStore(private val root: File) {
             .sortedWith(compareBy(NaturalOrder) { it.name })
             .map { PhotoCollection(it.name, images(it)) }
 
-    fun get(name: String): PhotoCollection? =
-        File(root, name).takeIf { it.isDirectory && it.parentFile == root }?.let { PhotoCollection(it.name, images(it)) }
+    fun get(name: String): PhotoCollection? = dir(name)?.let { PhotoCollection(it.name, images(it)) }
 
-    /** Every image of the [enabled] collections (all collections when empty), in display order. */
-    fun rotation(enabled: Set<String>): List<File> =
-        list().filter { enabled.isEmpty() || it.name in enabled }.flatMap { it.images }
+    /**
+     * Every image of the [enabled] collections, in display order. Names that no longer exist are
+     * ignored; if none of the enabled names exist (or none are given), every collection is used.
+     */
+    fun rotation(enabled: Set<String>): List<File> {
+        val all = list()
+        val chosen = all.filter { it.name in enabled }.ifEmpty { all }
+        return chosen.flatMap { it.images }
+    }
 
     /**
      * Adds one image to collection [name] (created if needed) and returns the stored file.
@@ -35,9 +40,9 @@ class CollectionStore(private val root: File) {
         val partial = File(dir, ".$wanted.part")
         try {
             partial.outputStream().use { data.copyTo(it) }
-            val existing = File(dir, wanted)
-            if (existing.isFile && sameContent(existing, partial)) return existing
-            val target = uniqueFile(dir, wanted)
+            // An identical copy under this name or one of its "-N" variants means it's already here.
+            candidates(dir, wanted).takeWhile { it.exists() }.firstOrNull { it.isFile && sameContent(it, partial) }?.let { return it }
+            val target = candidates(dir, wanted).first { !it.exists() }
             if (!partial.renameTo(target)) throw java.io.IOException("Couldn't save ${target.name}")
             return target
         } finally {
@@ -48,24 +53,25 @@ class CollectionStore(private val root: File) {
     private fun sameContent(a: File, b: File): Boolean =
         a.length() == b.length() && a.readBytes().contentEquals(b.readBytes())
 
-    fun delete(name: String): Boolean {
+    fun delete(name: String): Boolean = dir(name)?.deleteRecursively() ?: false
+
+    /** The folder of collection [name], only if it is a real collection directly under [root]. */
+    private fun dir(name: String): File? {
+        if (name != safeName(name)) return null
         val dir = File(root, name)
-        return dir.parentFile == root && dir.isDirectory && dir.deleteRecursively()
+        return dir.takeIf { it.isDirectory && it.canonicalFile.parentFile == root.canonicalFile }
     }
 
     private fun images(dir: File): List<File> =
         (dir.listFiles()?.filter { it.isFile && isImageName(it.name) } ?: emptyList())
             .sortedWith(compareBy(NaturalOrder) { it.name })
 
-    private fun uniqueFile(dir: File, name: String): File {
-        var candidate = File(dir, name)
-        var n = 2
-        while (candidate.exists()) {
-            val dot = name.lastIndexOf('.')
-            candidate = if (dot > 0) File(dir, "${name.substring(0, dot)}-$n${name.substring(dot)}") else File(dir, "$name-$n")
-            n++
-        }
-        return candidate
+    /** name.jpg, name-2.jpg, name-3.jpg, … */
+    private fun candidates(dir: File, name: String): Sequence<File> {
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        return generateSequence(1) { it + 1 }.map { n -> File(dir, if (n == 1) name else "$stem-$n$ext") }
     }
 
     companion object {
@@ -74,10 +80,19 @@ class CollectionStore(private val root: File) {
         fun isImageName(name: String): Boolean =
             !name.startsWith(".") && name.substringAfterLast('.', "").lowercase() in EXTENSIONS
 
-        /** A file/folder name that is safe on disk: no separators, no leading dots, at most 80 chars. */
+        private const val MAX_NAME = 80
+
+        /**
+         * A file/folder name that is safe on disk: no separators, no leading dots, at most 80 chars.
+         * Long names are shortened in the stem so the extension survives.
+         */
         fun safeName(name: String): String {
-            val cleaned = name.trim().replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_").trimStart('.', ' ').take(80).trimEnd()
-            return cleaned.ifEmpty { "Photos" }
+            val cleaned = name.trim().replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_").trimStart('.', ' ').trimEnd()
+            if (cleaned.isEmpty()) return "Photos"
+            if (cleaned.length <= MAX_NAME) return cleaned
+            val dot = cleaned.lastIndexOf('.')
+            val ext = if (dot > 0 && cleaned.length - dot <= 6) cleaned.substring(dot) else ""
+            return cleaned.take(MAX_NAME - ext.length).trimEnd() + ext
         }
     }
 }

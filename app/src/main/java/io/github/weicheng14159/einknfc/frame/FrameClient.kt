@@ -71,7 +71,7 @@ class FrameClient(baseUrl: String, private val token: String) : FrameApi {
         } catch (e: FrameException) {
             throw e
         } catch (e: IOException) {
-            throw FrameException("Can't reach the frame at ${URL(base).host}: ${e.message ?: e.javaClass.simpleName}", cause = e)
+            throw FrameException("Can't reach the frame at ${URL(base).host}: ${e.message ?: e.javaClass.simpleName}", cause = e, transient = true)
         } finally {
             conn.disconnect()
         }

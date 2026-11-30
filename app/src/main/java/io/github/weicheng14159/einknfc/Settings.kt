@@ -99,15 +99,21 @@ data class Geometry(val panelWidth: Int, val panelHeight: Int, val degrees: Int)
     val pageHeight: Int get() = if (degrees % 180 == 0) panelHeight else panelWidth
 }
 
-/** Persists [Settings] in SharedPreferences; the frame token goes in a separate file excluded from backups. */
-class SettingsStore(context: Context) {
-    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+/**
+ * Persists [Settings] in SharedPreferences; the frame token goes in a separate file excluded from backups.
+ * [name] selects the prefs file: [SETTINGS_FILE] for the live settings, [SENT_FILE] for a snapshot of
+ * what was last sent to the frame (the background refresh redraws exactly that).
+ */
+class SettingsStore(context: Context, name: String = SETTINGS_FILE) {
+    private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val secrets = context.getSharedPreferences(SECRETS_FILE, Context.MODE_PRIVATE)
 
     fun load(): Settings {
         val d = Settings()
+        // Installs from before the Wi-Fi frame were NFC-only: keep them on NFC after upgrading.
+        val defaultOutput = if (!prefs.contains("output") && prefs.contains("model")) Output.NFC else d.output
         return Settings(
-            output = enumOr(prefs.getString("output", null), d.output),
+            output = enumOr(prefs.getString("output", null), defaultOutput),
             model = enumOr(prefs.getString("model", null), d.model),
             orientation = enumOr(prefs.getString("orientation", null), d.orientation),
             invert = prefs.getBoolean("invert", d.invert),
@@ -134,6 +140,11 @@ class SettingsStore(context: Context) {
             autoRefresh = prefs.getBoolean("autoRefresh", d.autoRefresh),
         )
     }
+
+    /** True once something has been saved under this name. */
+    fun exists(): Boolean = prefs.contains("output")
+
+    fun clear() = prefs.edit().clear().apply()
 
     fun save(s: Settings) {
         prefs.edit()
@@ -169,6 +180,8 @@ class SettingsStore(context: Context) {
         name?.let { runCatching { enumValueOf<E>(it) }.getOrNull() } ?: default
 
     companion object {
+        const val SETTINGS_FILE = "settings"
+        const val SENT_FILE = "sent_settings"
         const val SECRETS_FILE = "secrets"
     }
 }

@@ -116,4 +116,14 @@ class FramePagesTest {
             File(dir, name).outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    @Test
+    fun `a damaged picture is skipped and the rest are sent`() {
+        store.add("zen", "good.png", scan().inputStream())
+        store.add("zen", "bad.jpg", "not a picture".byteInputStream())
+        val result = FramePublisher(builder, store, tmp.newFolder("f")).publish(settings, FakeFrameApi())
+        assertEquals(1, result.frames)
+        assertEquals(1, result.skipped)
+        assertEquals(1, result.uploaded)
+    }
 }

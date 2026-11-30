@@ -1,5 +1,7 @@
 package io.github.weicheng14159.einknfc.image
 
+import kotlin.math.roundToInt
+
 /** An 8-bit greyscale image: [px] holds 0 (black) .. 255 (white), row-major. */
 class Gray(val width: Int, val height: Int, val px: IntArray) {
     init {
@@ -19,8 +21,9 @@ object Ink {
     /** Grey above this counts as paper when trimming the scan border. */
     const val TRIM_BACKGROUND = 200
 
+    /** Greyscale of ARGB pixels, with transparent areas treated as white paper. */
     fun gray(argb: IntArray, width: Int, height: Int): Gray =
-        Gray(width, height, IntArray(argb.size) { luma(argb[it]) })
+        Gray(width, height, IntArray(argb.size) { onWhite(argb[it]) })
 
     /** Crops to the bounding box of everything darker than [background]; unchanged if nothing is. */
     fun trim(g: Gray, background: Int = TRIM_BACKGROUND): Gray {
@@ -123,7 +126,8 @@ object Ink {
     /** Scales [g] to fit inside the page (times [zoom]) and centres it on white; overflow is cropped. */
     fun fitCentered(g: Gray, pageWidth: Int, pageHeight: Int, zoom: Double = 1.0): Gray {
         val scale = minOf(pageWidth.toDouble() / g.width, pageHeight.toDouble() / g.height) * zoom
-        val scaled = resize(g, maxOf(1, (g.width * scale).toInt()), maxOf(1, (g.height * scale).toInt()))
+        // Rounded, not truncated: truncation leaves a 1-pixel white line on the limiting side.
+        val scaled = resize(g, maxOf(1, (g.width * scale).roundToInt()), maxOf(1, (g.height * scale).roundToInt()))
         val out = IntArray(pageWidth * pageHeight) { 255 }
         val ox = (pageWidth - scaled.width) / 2
         val oy = (pageHeight - scaled.height) / 2
@@ -150,6 +154,11 @@ object Ink {
         val trimmed = if (trim) trim(source) else source
         val cut = level ?: autoThreshold(trimmed)
         return threshold(fitCentered(trimmed, pageWidth, pageHeight), cut)
+    }
+
+    private fun onWhite(argb: Int): Int {
+        val alpha = (argb ushr 24) and 0xFF
+        return (luma(argb) * alpha + 255 * (255 - alpha) + 127) / 255
     }
 
     private fun luma(argb: Int): Int {

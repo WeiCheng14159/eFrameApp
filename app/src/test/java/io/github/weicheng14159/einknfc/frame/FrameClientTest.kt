@@ -6,6 +6,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -140,5 +141,17 @@ class FrameClientTest {
         const val STATUS = """{"version":"0.1.0","panel":"epd7in5_V2","backend":"file","width":800,"height":480,
             "frame_count":2,"playlist":{"frames":["a","b"],"interval_s":300,"shuffle":false},
             "current":"a","shown_at":"2026-11-30T10:00:00+00:00","last_error":null}"""
+    }
+
+    @Test
+    fun `only network trouble and server errors are worth retrying`() {
+        val port = server.address.port
+        reply = { 503 to """{"error":"busy"}""" }
+        assertTrue(expectFailure { client.status() }.transient)
+        reply = { 401 to "{}" }
+        assertFalse(expectFailure { client.status() }.transient)
+        server.stop(0)
+        assertTrue(expectFailure { FrameClient("http://127.0.0.1:$port", "t").status() }.transient)
+        assertFalse(expectFailure { FrameClient("ftp://x", "t") }.transient)
     }
 }

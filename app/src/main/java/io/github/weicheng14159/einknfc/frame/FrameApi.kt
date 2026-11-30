@@ -19,8 +19,17 @@ data class FrameStatus(
     val lastError: String?,
 )
 
-/** A failed call to the frame server. [status] is the HTTP code, or null for network failures. */
-class FrameException(message: String, val status: Int? = null, cause: Throwable? = null) : IOException(message, cause)
+/**
+ * A failed call to the frame server. [status] is the HTTP code, if there was a reply.
+ * [transient] marks failures worth retrying later (network down, server 5xx); a bad address or a
+ * rejected token won't fix itself.
+ */
+class FrameException(
+    message: String,
+    val status: Int? = null,
+    cause: Throwable? = null,
+    val transient: Boolean = status != null && status >= 500,
+) : IOException(message, cause)
 
 /**
  * The Raspberry Pi frame server (see docs/frame-api.md). Blocking calls: use a background thread.

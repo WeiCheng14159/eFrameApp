@@ -10,6 +10,7 @@ import android.text.format.DateFormat
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.weicheng14159.einknfc.collection.CollectionStore
 import io.github.weicheng14159.einknfc.collection.FolderImport
 import io.github.weicheng14159.einknfc.epd.FrameEncoder
 import io.github.weicheng14159.einknfc.epd.NfcFlasher
@@ -96,7 +97,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshCollections()
             onPermissionsChanged()
         }
-        scheduleRefresh(settings)
+        scheduleRefresh()
     }
 
     // ------------------------------------------------------------------ settings
@@ -109,12 +110,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         store.save(new)
         _state.update { it.copy(settings = new, error = null) }
         if (old.collections != new.collections) refreshCollections() else if (old.pageKey() != new.pageKey()) render()
-        scheduleRefresh(new)
+        // The refresh follows what was last sent; only the switch and the connection details matter here.
+        if (old.autoRefresh != new.autoRefresh || old.frameToken != new.frameToken || old.frameUrl != new.frameUrl) scheduleRefresh()
     }
 
-    private fun scheduleRefresh(s: Settings) {
+    private fun scheduleRefresh(sent: Settings? = null) {
         // Scheduling must never take the screen down (e.g. WorkManager not initialised in tests).
-        runCatching { FrameRefresh.schedule(getApplication(), s) }.onFailure { Log.w(TAG, "Couldn't schedule refresh", it) }
+        runCatching {
+            if (sent != null) FrameRefresh.recordSent(getApplication(), sent) else FrameRefresh.schedule(getApplication())
+        }.onFailure { Log.w(TAG, "Couldn't schedule refresh", it) }
     }
 
     fun onPermissionsChanged() {
@@ -159,30 +163,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Copies every picture in a picked folder into a new (or existing) collection named after it. */
     fun importFolder(treeUri: Uri) = import { context ->
-        val name = FolderImport.folderName(treeUri)
+        val name = FolderImport.folderName(context, treeUri)
         val count = FolderImport.importTree(context, eframe.collections, treeUri, name) { n ->
             _state.update { it.copy(importing = n) }
         }
-        "Imported $count pictures into “$name”"
+        name to "Imported $count pictures into “$name”"
     }
 
     fun importPhotos(uris: List<Uri>, collection: String) = import { context ->
         val count = FolderImport.importFiles(context, eframe.collections, uris, collection)
-        "Added $count pictures to “$collection”"
+        CollectionStore.safeName(collection) to "Added $count pictures to “$collection”"
     }
 
-    private fun import(work: (Application) -> String) {
+    /** [work] returns the collection it filled and a message. */
+    private fun import(work: (Application) -> Pair<String, String>) {
         _state.update { it.copy(importing = 0, error = null) }
         viewModelScope.launch {
-            val message = try {
+            val done = try {
                 withContext(Dispatchers.IO) { work(getApplication()) }
             } catch (e: Exception) {
                 Log.w(TAG, "Import failed", e)
                 _state.update { it.copy(error = "Import failed: ${e.message}") }
                 null
             }
-            _state.update { it.copy(importing = null, frame = message?.let(FrameState::Done) ?: it.frame) }
-            if (settings.source != Source.COLLECTION) update { it.copy(source = Source.COLLECTION) }
+            _state.update { it.copy(importing = null, frame = done?.let { (_, message) -> FrameState.Done(message) } ?: it.frame) }
+            // A new collection joins an explicit selection, so importing never leaves it out of the rotation.
+            update { s ->
+                val chosen = done?.first?.let { name -> if (s.collections.isEmpty()) s.collections else s.collections + name } ?: s.collections
+                s.copy(source = Source.COLLECTION, collections = chosen)
+            }
             refreshCollections()
         }
     }
@@ -190,6 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteCollection(name: String) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { eframe.collections.delete(name) }
+            // Deleting the only chosen collection falls back to all remaining ones (an empty choice).
             if (name in settings.collections) update { it.copy(collections = it.collections - name) } else refreshCollections()
         }
     }
@@ -271,9 +281,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val result = eframe.publisher.publish(s, api) { done, total ->
             if (total > 0) _state.update { it.copy(frame = FrameState.Busy("Uploading pictures", done, total)) }
         }
-        withContext(Dispatchers.Main) { update(result::applyTo) }
+        withContext(Dispatchers.Main) {
+            update(result::applyTo)
+            scheduleRefresh(sent = result.applyTo(s))
+        }
         val what = if (result.frames == 1) "1 page" else "${result.frames} pictures, changing every ${rotationLabel(s.rotationMinutes)}"
-        result.status to "Sent $what at ${now()}"
+        val skipped = if (result.skipped > 0) " (${result.skipped} unreadable pictures left out)" else ""
+        result.status to "Sent $what at ${now()}$skipped"
     }
 
     fun frameNext() = frameCall("Next picture…") { _, api -> api.next() to "Showing the next picture" }
@@ -312,9 +326,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val image = currentImage(s, index)
         val key = PreviewKey(s.pageKey(), image?.path)
         // The panel often drops off and re-appears as the refresh finishes; don't rewrite the
-        // same page straight away. A changed page is written immediately.
+        // same page straight away. A changed page is written immediately - except in a collection,
+        // where every write moves on to the next picture and would otherwise loop while held.
         val recent = System.currentTimeMillis() - lastSuccessAt.get() < REFLASH_COOLDOWN_MS
-        if (recent && lastFlashed == key) return
+        if (recent && (lastFlashed == key || s.source == Source.COLLECTION)) return
         if (!flashing.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
             try {

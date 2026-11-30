@@ -83,4 +83,21 @@ class InkTest {
         assertTrue(Ink.render(g, 8, 8, level = 140, trim = false).all { it == Monochrome.WHITE })
         assertTrue(Ink.render(g, 8, 8, level = 160, trim = false).all { it == Monochrome.BLACK })
     }
+
+    @Test
+    fun `transparent pixels count as white paper`() {
+        val transparentBlack = 0x00000000
+        val halfBlack = 0x80000000.toInt()
+        assertEquals(listOf(255, 127), Ink.gray(intArrayOf(transparentBlack, halfBlack), 2, 1).px.toList())
+    }
+
+    @Test
+    fun `fitting fills the limiting side exactly`() {
+        // Height-limited sources: truncating height * scale leaves the bottom row white for some widths.
+        for (w in 1..60) {
+            val page = Ink.fitCentered(gray(w, 997) { _, _ -> 0 }, 480, 800)
+            val blackRows = (0 until 800).count { y -> (0 until 480).any { x -> page[x, y] == 0 } }
+            assertEquals("source width $w", 800, blackRows)
+        }
+    }
 }

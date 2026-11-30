@@ -5,11 +5,15 @@ import io.github.weicheng14159.einknfc.Settings
 import io.github.weicheng14159.einknfc.Source
 import io.github.weicheng14159.einknfc.collection.CollectionStore
 import io.github.weicheng14159.einknfc.render.PageBuilder
+import android.util.Log
 import java.io.File
 import java.io.IOException
 
-/** What a publish did: the frame's state afterwards, the playlist length and how many frames were uploaded. */
-data class PublishResult(val status: FrameStatus, val frames: Int, val uploaded: Int) {
+/**
+ * What a publish did: the frame's state afterwards, the playlist length, how many frames were
+ * uploaded and how many pictures were left out because they couldn't be drawn.
+ */
+data class PublishResult(val status: FrameStatus, val frames: Int, val uploaded: Int, val skipped: Int = 0) {
     /** The settings with the panel size the frame reported, so later pages are drawn to fit it. */
     fun applyTo(s: Settings): Settings = s.copy(frameWidth = status.width, frameHeight = status.height)
 }
@@ -31,12 +35,13 @@ class FramePublisher(
         val status = api.status()
         val sized = s.copy(frameWidth = status.width, frameHeight = status.height)
         val pages = pages(sized)
-        var uploaded = 0
-        val result = FrameSync.push(api, pages, sized.rotationMinutes * 60, sized.shuffle) { done, total ->
-            uploaded = done
-            progress(done, total)
+        var done = 0
+        val result = FrameSync.push(api, pages, sized.rotationMinutes * 60, sized.shuffle) { d, total ->
+            done = d
+            progress(d, total)
         }
-        return PublishResult(result, pages.size, uploaded)
+        val skipped = result.skipped.size
+        return PublishResult(result.status, result.status.playlist.frames.size, done - skipped, skipped)
     }
 
     private fun pages(s: Settings): List<FramePage> {
@@ -46,7 +51,7 @@ class FramePublisher(
             if (files.isEmpty()) throw IOException("No pictures in the selected collections. Import a folder first.")
             return files.map { file ->
                 val id = FrameSync.keyId(builder.collectionKey(file, s, g))
-                FramePage(id) { cached(id) { PageBuilder.frameBytes(builder.collectionPage(file, s, g), g) } }
+                FramePage(id) { cached(id) { drawOrNull(file) { PageBuilder.frameBytes(builder.collectionPage(file, s, g), g) } } }
             }
         }
         val page = builder.build(s, Output.FRAME) ?: throw IOException("Nothing to show yet: set up the ${s.source.label.lowercase()} first.")
@@ -54,15 +59,27 @@ class FramePublisher(
         return listOf(FramePage(FrameSync.contentId(frame)) { frame })
     }
 
+    /** One unreadable picture must not stop the whole rotation: it is logged and left out. */
+    private fun drawOrNull(file: File, draw: () -> ByteArray): ByteArray? = try {
+        draw()
+    } catch (e: Exception) {
+        Log.w(TAG, "Skipping ${file.name}: ${e.message}")
+        null
+    }
+
     /** Collection frames are slow to draw (decode + trim + scale), so keep them on disk. */
-    private fun cached(id: String, render: () -> ByteArray): ByteArray {
+    private fun cached(id: String, render: () -> ByteArray?): ByteArray? {
         val file = File(frameCache, "$id.bin")
         if (file.isFile) return file.readBytes()
-        val bytes = render()
+        val bytes = render() ?: return null
         frameCache.mkdirs()
         val tmp = File(frameCache, "$id.tmp")
         tmp.writeBytes(bytes)
         if (!tmp.renameTo(file)) tmp.delete()
         return bytes
+    }
+
+    private companion object {
+        const val TAG = "EFramePublish"
     }
 }
