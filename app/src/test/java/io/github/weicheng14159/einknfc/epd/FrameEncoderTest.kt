@@ -27,4 +27,18 @@ class FrameEncoderTest {
         assertEquals(0x7F, frame[0].toInt() and 0xFF)
         assertEquals(0xFE, frame[101].toInt() and 0xFF)
     }
+
+    @Test
+    fun `frame server format has black as 1`() {
+        val pixels = IntArray(16 * 2) { white }
+        pixels[0] = black            // byte 0, bit 7
+        pixels[16 + 15] = black      // row 1 -> byte 3, bit 0
+        val frame = FrameEncoder.encodeBlackIsOne(pixels, 16, 2)
+        assertEquals(listOf(0x80, 0x00, 0x00, 0x01), frame.map { it.toInt() and 0xFF })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `width must be a whole number of bytes`() {
+        FrameEncoder.encodeBlackIsOne(IntArray(12), 12, 1)
+    }
 }
