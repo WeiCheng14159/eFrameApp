@@ -1,5 +1,7 @@
 # E-Ink NFC
 
+[![Build](https://github.com/WeiCheng14159/waveshare_eink_nfc/actions/workflows/build.yml/badge.svg)](https://github.com/WeiCheng14159/waveshare_eink_nfc/actions/workflows/build.yml)
+
 An Android app that puts your calendar, a photo, or a note on a **Waveshare 7.5" passive NFC e-paper display**.
 The display has no battery. Hold your phone against it and the app powers and rewrites it over NFC.
 
@@ -34,20 +36,60 @@ The display has no battery. Hold your phone against it and the app powers and re
 **Outlook calendars:** in the Outlook app, go to Settings › your account › turn on **Sync calendars**. Outlook events then appear in Android's calendar list.
 **NASA "rate limited":** the shared `DEMO_KEY` allows only a few requests per hour. Get a free key at [api.nasa.gov](https://api.nasa.gov) and paste it in Settings.
 
-## Build and install
+## Install
+
+Download the APK from [Releases](https://github.com/WeiCheng14159/waveshare_eink_nfc/releases/latest) and install it in one of two ways:
+
+- Open it on the phone.
+- Or run this from a computer:
+
+  ```bash
+  adb install -r waveshare-eink-nfc-*.apk
+  ```
+
+For `adb`, connect the phone over USB with **USB debugging** on, then accept the prompt on the phone. To turn on USB debugging: Settings › About phone › Software information › tap *Build number* 7 times, then Developer options › USB debugging.
+
+## Build
 
 Requirements: JDK 17+ and the Android SDK (platform `android-37.1`).
 
 ```bash
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties
-./gradlew assembleRelease          # app/build/outputs/apk/release/app-release.apk (~3 MB)
-adb install -r app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest   # unit tests; also renders every calendar layout to app/build/previews/
+./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
 ```
 
-To install, connect the phone over USB with **USB debugging** enabled: Settings › About phone › Software information › tap *Build number* 7 times, then Developer options › USB debugging. Accept the prompt on the phone.
-The release build is signed with the local debug key, which is fine for side-loading.
+### Release signing
 
-Run the tests with `./gradlew testDebugUnitTest`. Besides protocol and calendar logic tests, this renders every calendar layout to `app/build/previews/`.
+Release APKs are signed with a private release key. The build reads it from Gradle properties, normally in `~/.gradle/gradle.properties`:
+
+```properties
+einkReleaseStoreFile=/path/to/release.jks
+einkReleaseStorePassword=...
+einkReleaseKeyAlias=...
+einkReleaseKeyPassword=...
+```
+
+Without these, `assembleRelease` produces an unsigned APK that Android will not install.
+
+### CI/CD
+
+[`.github/workflows/build.yml`](.github/workflows/build.yml) runs the unit tests and builds a signed release APK on every push and pull request. The APK is available as a workflow artifact.
+
+Pushing a version tag publishes a GitHub Release with the APK attached:
+
+```bash
+git tag v1.1 && git push origin v1.1
+```
+
+CI reads the signing key from four repository secrets:
+
+| Secret | Value |
+|---|---|
+| `RELEASE_KEYSTORE_BASE64` | the keystore file, base64-encoded |
+| `RELEASE_KEYSTORE_PASSWORD` | keystore password |
+| `RELEASE_KEY_ALIAS` | key alias |
+| `RELEASE_KEY_PASSWORD` | key password |
 
 ## Project layout
 
