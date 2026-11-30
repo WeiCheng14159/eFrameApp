@@ -24,32 +24,60 @@ From the dev machine, at the repository root:
 
 The script:
 
-1. Copies `server/src` and `server/deploy` to `~/eframe-server` on the Pi.
-2. Creates `~/.config/eframe/env` (mode 600) with a random `EFRAME_TOKEN`, only if it is missing.
-3. Installs and starts `eframe.service` (systemd, runs as `wei`, groups `spi` and `gpio`).
-4. Runs `sudo tailscale serve --bg 8090`. This publishes `https://rpi0-epd0.<tailnet>.ts.net/`
-   on port 443 with a valid certificate, proxied to `127.0.0.1:8090`. The server itself
-   only listens on localhost.
-5. Health-checks `/healthz` and prints the HTTPS URL.
+1. **Pre-flight, before touching anything.** Checks that:
+   - you are logged in as `wei`,
+   - `sudo -n` works,
+   - `/usr/bin/python3` is 3.10 or newer and imports `spidev` and `gpiozero`,
+   - the `waveshare_epd` driver directory exists,
+   - `curl` and `tailscale` are installed.
 
-Then copy the token into the app (Settings › Wi-Fi frame):
+   It also prints the current `tailscale serve status`.
+2. **MyGallery.** Stops with an error if MyGallery is running or enabled, unless you pass
+   `--replace-mygallery`. It also stops if MyGallery runs outside systemd
+   (`pgrep -f mygallery.main`).
+3. **Copy.** Copies `server/src` and `server/deploy` to `~/eframe-server` on the Pi.
+4. **Token.** Makes sure `~/.config/eframe/env` (mode 600) holds an `EFRAME_TOKEN`. It
+   creates the file, or adds a random token to an existing file that has none. An
+   existing token is kept.
+5. **Stop MyGallery.** With `--replace-mygallery`, runs `systemctl disable --now mygallery`.
+6. **Start eframe.** Installs and starts `eframe.service`, which runs as `wei` with the
+   groups `spi` and `gpio`, uses `EFRAME_BACKEND=epaper`, and declares
+   `Conflicts=mygallery.service`. A panel that fails to open makes the service exit,
+   and systemd retries it; it never falls back to writing files. A configuration
+   error (exit status 2) is not retried.
+7. **Health check.** Reads `/api/status` with the token and requires
+   `"backend": "epaper"`.
+8. **Publish.** Only after that, runs `tailscale serve --bg <port>` with a 20 s timeout.
+   This publishes `https://rpi0-epd0.<tailnet>.ts.net/` on port 443 with a valid
+   certificate, proxied to `127.0.0.1:<port>`. The port is `EFRAME_PORT` from the Pi's
+   env file, default 8090. The server itself only listens on localhost.
+
+   On first use Tailscale may ask you to enable HTTPS for the tailnet. If the step
+   times out, run `sudo tailscale serve --bg 8090` on the Pi once and follow the link
+   it prints.
+
+If anything fails after MyGallery was stopped, the script prints the eframe logs and
+the exact rollback commands. Then copy the token into the app (Settings › Wi-Fi frame):
 
 ```bash
 ssh rpi0-epd0 cat ~/.config/eframe/env
 ```
 
-Only one process can own the panel's SPI bus, so the script refuses to run while
-`mygallery.service` is active unless you pass `--replace-mygallery`. With that flag it
-stops and disables MyGallery. To go back:
-`sudo systemctl disable --now eframe && sudo systemctl enable --now mygallery`.
+To go back to MyGallery, run on the Pi:
+
+```bash
+sudo systemctl disable --now eframe && sudo systemctl enable --now mygallery
+sudo tailscale serve --bg 8080   # only if MyGallery was served on the tailnet before
+```
 
 **Requirements on the Pi:**
 
-- Python ≥ 3.10.
-- `spidev` and `gpiozero` (both included in Raspberry Pi OS).
+- User `wei` with passwordless sudo.
+- `/usr/bin/python3` 3.10 or newer, with `spidev` and `gpiozero` (both included in Raspberry Pi OS).
 - SPI enabled (`raspi-config`).
-- The Waveshare driver package `waveshare_epd`, in `~/MyGallery/lib` or `~/git/e-Paper/python/lib`.
-- Tailscale logged in.
+- The Waveshare driver package `waveshare_epd`, in `~/MyGallery/lib`, `~/git/e-Paper/python/lib`,
+  or the directory named by `EFRAME_EPAPER_LIB` in `~/.config/eframe/env`.
+- curl, and Tailscale logged in.
 
 ## Configuration
 
@@ -86,7 +114,9 @@ EFRAME_TOKEN=dev-token-1234567890 .venv/bin/python -m eframe_server --backend fi
 
 | Symptom | Check |
 |---|---|
-| `status.backend` is `file` on the Pi | `journalctl -u eframe -n 50`. Usually the driver isn't found: set `EFRAME_EPAPER_LIB`, or SPI is off. |
+| Service keeps restarting | `journalctl -u eframe -n 50`. Usually the panel can't be opened: the driver isn't found (set `EFRAME_EPAPER_LIB`), SPI is off, or MyGallery still holds the GPIO pins. |
+| Service stopped with status 2 | A configuration error such as a missing or short token. systemd does not retry it. Fix `~/.config/eframe/env`, then `sudo systemctl restart eframe`. |
+| `last_error` says a refresh hung | The panel's BUSY line got stuck. The service exited and systemd restarted it. If it keeps happening, check the cable and the HAT. |
 | `last_error: panel refresh failed` | Panel cable, or another process using SPI (`systemctl status mygallery`). |
 | App reports 401 | The token in the app doesn't match `~/.config/eframe/env`. Restart the service after editing that file. |
 | HTTPS URL doesn't answer | `tailscale serve status` on the Pi, and is the phone on the tailnet? |

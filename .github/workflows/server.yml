@@ -42,6 +42,9 @@ jobs:
           ruff check src tests
           black --check src tests
 
+      - name: Security scan
+        run: bandit -q -r src
+
       - name: Check deploy scripts
         run: |
           bash -n deploy/deploy.sh
