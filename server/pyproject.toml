@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eframe-server"
+version = "0.1.0"
+description = "Tiny HTTP frame server that drives a Waveshare e-paper panel from a Raspberry Pi"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+# Stdlib only: a Pi Zero (ARMv6) takes seconds to import Flask or Pillow, and
+# the phone already does every bit of image work.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.5", "black>=24.0"]
+
+[project.scripts]
+eframe-server = "eframe_server.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "unit: fast tests with no network or hardware",
+    "integration: tests that run the real HTTP server on a local port",
+]
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "T20"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S104", "S105", "S106", "S108", "S310", "S311"]
+
+[tool.coverage.run]
+source = ["eframe_server"]
+branch = true
