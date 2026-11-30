@@ -68,6 +68,6 @@ jobs:
         run: |
           test -n "$KEYSTORE_BASE64" || { echo "::error::Release tags need the signing secrets"; exit 1; }
           gh release create "$GITHUB_REF_NAME" dist/*.apk \
-            --title "E-Ink NFC $GITHUB_REF_NAME" \
+            --title "eFrame $GITHUB_REF_NAME" \
             --notes-file .github/release-notes.md \
             --generate-notes
