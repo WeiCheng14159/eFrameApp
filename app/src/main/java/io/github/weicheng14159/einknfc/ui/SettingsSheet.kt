@@ -14,8 +14,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,7 +36,12 @@ import io.github.weicheng14159.einknfc.epd.DisplayModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsSheet(settings: Settings, update: ((Settings) -> Settings) -> Unit, onDismiss: () -> Unit) {
+internal fun SettingsSheet(
+    settings: Settings,
+    update: ((Settings) -> Settings) -> Unit,
+    checkFrame: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -38,13 +53,16 @@ internal fun SettingsSheet(settings: Settings, update: ((Settings) -> Settings) 
         ) {
             Text("Settings", style = MaterialTheme.typography.titleLarge)
 
-            SectionTitle("Display")
+            FrameSettings(settings, update, checkFrame)
+
+            HorizontalDivider()
+            SectionTitle("NFC display")
             DisplayModel.entries.forEach { model ->
                 RadioRow(model.label, settings.model == model) { update { it.copy(model = model) } }
             }
 
             HorizontalDivider()
-            SectionTitle("Orientation")
+            SectionTitle("NFC display orientation")
             Hint("How the display is mounted. Pick a ↻ option if the picture comes out upside down.")
             Orientation.entries.forEach { o ->
                 RadioRow(o.label, settings.orientation == o) { update { it.copy(orientation = o) } }
@@ -65,6 +83,43 @@ internal fun SettingsSheet(settings: Settings, update: ((Settings) -> Settings) 
             )
         }
     }
+}
+
+@Composable
+private fun FrameSettings(settings: Settings, update: ((Settings) -> Settings) -> Unit, checkFrame: () -> Unit) {
+    var showToken by remember { mutableStateOf(false) }
+    SectionTitle("Wi-Fi frame")
+    Hint("The Raspberry Pi frame server. Over Tailscale use its https://…ts.net address; the phone needs the Tailscale app connected.")
+    OutlinedTextField(
+        value = settings.frameUrl,
+        onValueChange = { url -> update { it.copy(frameUrl = url.trim()) } },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        label = { Text("Address") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+    )
+    OutlinedTextField(
+        value = settings.frameToken,
+        onValueChange = { token -> update { it.copy(frameToken = token.trim()) } },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        label = { Text("Access token") },
+        visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = { TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") } },
+    )
+    Hint("The token is printed by the Pi's deploy script, and stored in ~/.config/eframe/env on the Pi.")
+    OutlinedButton(onClick = checkFrame, modifier = Modifier.fillMaxWidth()) { Text("Test connection") }
+
+    SectionTitle("Frame orientation")
+    Hint("How the frame hangs. The MyGallery frame is “Portrait ↻”.")
+    Orientation.entries.forEach { o ->
+        RadioRow(o.label, settings.frameOrientation == o) { update { it.copy(frameOrientation = o) } }
+    }
+    SwitchRow(
+        "Keep the frame up to date",
+        "Hourly in the background: redraws the calendar and fetches the new picture of the day",
+        settings.autoRefresh,
+    ) { on -> update { it.copy(autoRefresh = on) } }
 }
 
 @Composable

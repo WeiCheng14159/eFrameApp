@@ -83,7 +83,7 @@ internal fun CalendarPanel(state: UiState, vm: MainViewModel) {
     SwitchRow("Hide finished events", "Skip today's events that are already over", s.hideFinished) { on ->
         vm.update { it.copy(hideFinished = on) }
     }
-    SwitchRow("Refresh on every tap", "Re-reads your calendar each time you tap the display", s.refreshOnTap) { on ->
+    SwitchRow("Refresh on every NFC tap", "Re-reads your calendar each time you tap the display", s.refreshOnTap) { on ->
         vm.update { it.copy(refreshOnTap = on) }
     }
     OutlinedButton(onClick = vm::render, modifier = Modifier.fillMaxWidth()) { Text("Refresh preview") }
@@ -229,7 +229,7 @@ internal fun NotePanel(state: UiState, vm: MainViewModel) {
     var body by rememberSaveable(s.noteBody) { mutableStateOf(s.noteBody) }
 
     PanelTitle("Note")
-    Hint("From Google Keep: open a note, tap ⋮ › Send › Send via other apps › E-Ink NFC.")
+    Hint("From Google Keep: open a note, tap ⋮ › Send › Send via other apps › eFrame.")
     val keep = remember { context.packageManager.getLaunchIntentForPackage(KEEP_PACKAGE) }
     if (keep != null) {
         OutlinedButton(onClick = { context.startActivity(keep.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }, modifier = Modifier.fillMaxWidth()) {
