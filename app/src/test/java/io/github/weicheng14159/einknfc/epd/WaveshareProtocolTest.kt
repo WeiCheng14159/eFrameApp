@@ -2,6 +2,7 @@ package io.github.weicheng14159.einknfc.epd
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -91,6 +92,22 @@ class WaveshareProtocolTest {
             }
         }
         WaveshareProtocol(panel, sleep = {}).write(model, frame) // no exception
+    }
+
+    @Test
+    fun `failures before refresh can be retried, failures after it cannot`() {
+        val early = Transceiver { cmd -> if (cmd[1] == 0x03.toByte()) byteArrayOf(1, 0) else byteArrayOf(0, 0) }
+        assertTrue(assertThrows(FlashException::class.java) { WaveshareProtocol(early, sleep = {}).write(model, frame) }.retryable)
+
+        val late = Transceiver { cmd ->
+            when (cmd[1]) {
+                0x0A.toByte() -> byteArrayOf(-1, 0)
+                0x04.toByte() -> byteArrayOf(1, 0) // power off rejected
+                else -> byteArrayOf(0, 0)
+            }
+        }
+        val error = assertThrows(FlashException::class.java) { WaveshareProtocol(late, sleep = {}).write(model, frame) }
+        assertFalse(error.retryable)
     }
 
     @Test

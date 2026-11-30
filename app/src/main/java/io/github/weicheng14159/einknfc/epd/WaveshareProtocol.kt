@@ -8,7 +8,12 @@ fun interface Transceiver {
     fun transceive(command: ByteArray): ByteArray
 }
 
-class FlashException(message: String) : IOException(message)
+/**
+ * The display answered in a way we did not expect.
+ * @param retryable false when starting the write again cannot help (wrong kind of tag, or the
+ *   panel already began drawing the image).
+ */
+class FlashException(message: String, val retryable: Boolean = true) : IOException(message)
 
 /**
  * Waveshare passive-NFC e-paper write sequence (NfcA, 0xCD command family).
@@ -70,8 +75,13 @@ class WaveshareProtocol(
         command("data done", 0x18); sleep(200)
         command("refresh", 0x09)
         onProgress(92)
-        sleep(2000)
-        waitUntilIdle()
+        // From here on the panel is drawing; any failure must not trigger a second full write.
+        try {
+            sleep(2000)
+            waitUntilIdle()
+        } catch (e: FlashException) {
+            throw if (e.retryable) FlashException(e.message.orEmpty(), retryable = false) else e
+        }
         onProgress(100)
     }
 
@@ -93,7 +103,7 @@ class WaveshareProtocol(
             }
             sleep(25)
         }
-        throw FlashException("Display stayed busy after refresh")
+        throw FlashException("Display stayed busy after refresh", retryable = false)
     }
 
     private fun command(name: String, vararg body: Int) {

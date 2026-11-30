@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.weicheng14159.einknfc.collection.CollectionStore
 import io.github.weicheng14159.einknfc.collection.FolderImport
+import io.github.weicheng14159.einknfc.epd.FlashException
 import io.github.weicheng14159.einknfc.epd.FrameEncoder
 import io.github.weicheng14159.einknfc.epd.NfcFlasher
 import io.github.weicheng14159.einknfc.frame.FrameClient
@@ -35,10 +36,12 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 sealed interface FlashState {
     data object Waiting : FlashState
-    data class Writing(val percent: Int) : FlashState
+    /** [attempt] > 1 means the link dropped and the write started over. */
+    data class Writing(val percent: Int, val attempt: Int = 1) : FlashState
     data class Done(val time: String) : FlashState
     data class Failed(val reason: String) : FlashState
 }
@@ -82,6 +85,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val flashing = AtomicBoolean(false)
     private val lastSuccessAt = AtomicLong(0)
+    /** The newest tag Android has handed us; a running write reconnects to it after a drop. */
+    private val currentTag = AtomicReference<Tag?>(null)
     @Volatile private var lastFlashed: PreviewKey? = null
     private var renderJob: Job? = null // main thread only
     private var frameJob: Job? = null // main thread only
@@ -320,6 +325,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called on an NFC binder thread when a tag comes into range. Always writes with the NFC panel settings. */
     fun onTagDiscovered(tag: Tag) {
+        currentTag.set(tag)
         val s = settings
         val index = _state.value.collectionIndex
         val image = currentImage(s, index)
@@ -343,7 +349,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val panel = Bitmaps.rotate(page, s.orientation.degrees)
                 val frame = FrameEncoder.encode(s.model, Bitmaps.pixels(panel))
-                NfcFlasher.flash(tag, s.model, frame) { p -> _state.update { it.copy(flash = FlashState.Writing(p)) } }
+                NfcFlasher.flash(currentTag::get, s.model, frame) { p, attempt ->
+                    _state.update { it.copy(flash = FlashState.Writing(p, attempt)) }
+                }
                 lastFlashed = key
                 lastSuccessAt.set(System.currentTimeMillis())
                 _state.update { it.copy(flash = FlashState.Done(now())) }
@@ -365,7 +373,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun friendly(e: Exception): String = when {
-        e is android.nfc.TagLostException -> "Connection lost. Hold the phone still against the display and try again."
+        e is FlashException && e.message.orEmpty().contains("select type") ->
+            "The display didn't accept the panel type. Check the display model in Settings."
+        e is FlashException -> e.message.orEmpty()
+        e is java.io.IOException ->
+            "Lost contact with the display. Rest the phone flat on the NFC mark, keep it still, and tap again."
         e.message.isNullOrBlank() -> e.javaClass.simpleName
         else -> e.message!!
     }

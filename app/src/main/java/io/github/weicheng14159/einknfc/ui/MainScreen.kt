@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.weicheng14159.einknfc.FlashState
+import io.github.weicheng14159.einknfc.epd.ReliableFlasher
 import io.github.weicheng14159.einknfc.FrameState
 import io.github.weicheng14159.einknfc.MainViewModel
 import io.github.weicheng14159.einknfc.Output
@@ -231,13 +232,13 @@ private fun FlashStatus(flash: FlashState, hasPage: Boolean) {
         when (flash) {
             FlashState.Waiting -> {
                 StatusTitle(if (hasPage) "Ready — hold your phone against the display" else "Nothing to send yet")
-                StatusHint("Keep it still until the phone buzzes")
+                StatusHint("Rest the middle of the phone's back on the NFC mark and keep it still until it buzzes")
             }
             is FlashState.Writing -> {
-                StatusTitle("Writing… keep holding still")
+                StatusTitle(if (flash.attempt > 1) "Reconnected — writing again, keep holding" else "Writing… keep holding still")
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(progress = { flash.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                StatusHint("${flash.percent}%")
+                StatusHint(if (flash.attempt > 1) "${flash.percent}% · attempt ${flash.attempt} of ${ReliableFlasher.MAX_ATTEMPTS}" else "${flash.percent}%")
             }
             is FlashState.Done -> {
                 StatusTitle("✓ Display updated at ${flash.time}", MaterialTheme.colorScheme.primary)
