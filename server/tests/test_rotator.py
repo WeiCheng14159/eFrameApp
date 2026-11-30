@@ -251,3 +251,110 @@ def test_worker_survives_unexpected_store_errors(store, panel, clock, monkeypatc
         assert "disk on fire" in (rotator.status().last_error or "")
     finally:
         rotator.stop()
+
+
+def test_failed_draw_forgets_what_is_on_the_panel(store, panel, clock) -> None:
+    seed_frames(store, "a", "b")
+    rotator = make(store, panel, clock)
+    rotator.set_playlist(Playlist(("a", "b")))
+    rotator.run_pending()  # a is on the panel
+    panel.fail_with = OSError("SPI timeout")
+    rotator.set_playlist(Playlist(("b",)))
+    rotator.run_pending()  # the panel may now show anything
+    assert rotator.status().current is None
+    panel.fail_with = None
+    rotator.set_playlist(Playlist(("a",)))
+    rotator.run_pending()
+    assert panel.shown == [frame(1), frame(1)]
+    assert rotator.status().current == "a"
+
+
+def test_deleting_the_current_frame_does_not_skip_the_next(store, panel, clock) -> None:
+    seed_frames(store, "a", "b", "c")
+    rotator = make(store, panel, clock)
+    rotator.set_playlist(Playlist(("a", "b", "c"), interval_s=60))
+    rotator.run_pending()
+    rotator.next()
+    rotator.run_pending()  # showing b
+    rotator.forget("b")
+    clock.advance(60)
+    rotator.run_pending()
+    assert rotator.status().current == "c"
+
+
+def test_deleting_the_first_frame_while_it_shows_moves_to_the_new_first(
+    store, panel, clock
+) -> None:
+    seed_frames(store, "a", "b", "c")
+    rotator = make(store, panel, clock)
+    rotator.set_playlist(Playlist(("a", "b", "c"), interval_s=60))
+    rotator.run_pending()  # showing a
+    rotator.forget("a")
+    clock.advance(60)
+    rotator.run_pending()
+    assert rotator.status().current == "b"
+
+
+def test_hung_refresh_triggers_the_watchdog(store, clock) -> None:
+    release = threading.Event()
+    exits: list[int] = []
+
+    class HungPanel(FakePanel):
+        def show(self, data: bytes) -> None:
+            release.wait(10)
+
+    seed_frames(store, "a")
+    rotator = Rotator(
+        HungPanel(),
+        store,
+        clock=clock,
+        wall_clock=lambda: WALL,
+        rng=random.Random(1),
+        watchdog_s=0.05,
+        exit_process=exits.append,
+    )
+    rotator.set_playlist(Playlist(("a",)))
+    worker = threading.Thread(target=rotator.run_pending)
+    worker.start()
+    try:
+        for _ in range(200):
+            if exits:
+                break
+            threading.Event().wait(0.01)
+        assert exits == [1]
+        assert "hung" in (rotator.status().last_error or "")
+    finally:
+        release.set()
+        worker.join(5)
+
+
+def test_watchdog_is_disarmed_after_a_normal_refresh(store, panel, clock) -> None:
+    exits: list[int] = []
+    seed_frames(store, "a")
+    rotator = Rotator(panel, store, clock=clock, watchdog_s=0.05, exit_process=exits.append)
+    rotator.set_playlist(Playlist(("a",)))
+    rotator.run_pending()
+    threading.Event().wait(0.15)
+    assert exits == []
+
+
+def test_stop_does_not_touch_a_panel_still_refreshing(store, clock) -> None:
+    release = threading.Event()
+    started = threading.Event()
+
+    class SlowPanel(FakePanel):
+        def show(self, data: bytes) -> None:
+            started.set()
+            release.wait(10)
+
+    panel = SlowPanel()
+    seed_frames(store, "a")
+    rotator = Rotator(panel, store, clock=clock, exit_process=lambda _code: None)
+    rotator.start()
+    try:
+        rotator.set_playlist(Playlist(("a",)))
+        assert started.wait(5)
+        rotator.stop(timeout=0.05)
+        assert panel.closed is False
+    finally:
+        release.set()

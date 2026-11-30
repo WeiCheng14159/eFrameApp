@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import random
 import threading
 import time
@@ -19,6 +20,11 @@ from .panel import Panel
 from .store import FrameStore, Playlist, PlaylistState
 
 logger = logging.getLogger(__name__)
+
+# A 7.5" refresh takes ~5 s with init and sleep. The vendor driver polls BUSY
+# with no timeout, so a refresh this slow means the panel is stuck: exit and
+# let systemd restart the service with a fresh GPIO/SPI state.
+WATCHDOG_S = 120.0
 
 
 @dataclass(frozen=True)
@@ -44,12 +50,17 @@ class Rotator:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = _utc_now,
         rng: random.Random | None = None,
+        watchdog_s: float = WATCHDOG_S,
+        exit_process: Callable[[int], object] = os._exit,
     ) -> None:
         self._panel = panel
         self._store = store
         self._clock = clock
         self._wall_clock = wall_clock
-        self._rng = rng or random.Random()  # noqa: S311 - picture order, not security
+        # Picture order, not security.
+        self._rng = rng or random.Random()  # noqa: S311  # nosec B311
+        self._watchdog_s = watchdog_s
+        self._exit_process = exit_process
         self._cond = threading.Condition()
         self._playlist = Playlist()
         self._order: tuple[str, ...] = ()
@@ -94,10 +105,18 @@ class Rotator:
             if frame_id not in self._order and frame_id not in self._playlist.frames:
                 return
             before = self._order[: self._index].count(frame_id)
+            # If the deleted frame is the one on the panel, step back one so the
+            # next advance lands on the frame that followed it. (If it was still
+            # waiting to be drawn, the frame that followed it is drawn instead.)
+            on_panel = (
+                bool(self._order) and self._order[self._index] == frame_id and not self._pending
+            )
             self._order = tuple(name for name in self._order if name != frame_id)
             frames = tuple(name for name in self._playlist.frames if name != frame_id)
             self._playlist = replace(self._playlist, frames=frames)
-            self._index = max(0, self._index - before)
+            self._index -= before + (1 if on_panel else 0)
+            if self._index < 0:
+                self._index = max(0, len(self._order) - 1)
             if self._index >= len(self._order):
                 self._index = 0
             if not self._order:
@@ -152,16 +171,34 @@ class Rotator:
         with self._cond:
             if digest == self._current_digest and frame_id == self._current:
                 return  # already on the panel: an e-ink refresh would only flash
+        watchdog = threading.Timer(self._watchdog_s, self._on_hung_refresh, args=(frame_id,))
+        watchdog.daemon = True
+        watchdog.start()
         try:
             self._panel.show(data)
         except Exception as error:  # noqa: BLE001 - a flaky panel must not stop rotation
+            with self._cond:
+                # Whatever is on the panel now, it is not known to be the old frame.
+                self._current, self._current_digest = None, None
             self._record_error(f"panel refresh failed: {error}")
             return
+        finally:
+            watchdog.cancel()
         with self._cond:
             self._current, self._current_digest = frame_id, digest
             self._shown_at = self._wall_clock()
             self._last_error = None
         logger.info("showing frame %s", frame_id)
+
+    def _on_hung_refresh(self, frame_id: str) -> None:
+        """Runs on the watchdog timer thread when a refresh never returns."""
+        self._record_error(
+            f"panel refresh of {frame_id!r} hung for over {self._watchdog_s:.0f} s; "
+            "exiting so systemd restarts the service"
+        )
+        for handler in logging.getLogger().handlers:
+            handler.flush()  # os._exit skips the usual flush on the way out
+        self._exit_process(1)
 
     def _record_error(self, message: str) -> None:
         logger.error("%s", message)
@@ -210,6 +247,10 @@ class Rotator:
             self._cond.notify_all()
         if self._thread is not None:
             self._thread.join(timeout)
+            if self._thread.is_alive():
+                # Still inside a refresh: touching the driver from here would race it.
+                logger.warning("panel refresh still running at shutdown; leaving the panel alone")
+                return
         try:
             self._panel.close()
         except Exception:  # noqa: BLE001 - shutting down regardless

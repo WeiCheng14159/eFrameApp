@@ -35,6 +35,10 @@ def fake_importer(epd: FakeEPD, seen: list[str]):
         seen.append(name)
         module = types.ModuleType(name)
         module.EPD = lambda: epd  # type: ignore[attr-defined]
+        # The vendor modules do `from . import epdconfig`; module_exit cuts SPI and power.
+        module.epdconfig = types.SimpleNamespace(  # type: ignore[attr-defined]
+            module_exit=lambda: epd.calls.append("module_exit")
+        )
         return module
 
     return importer
@@ -56,26 +60,69 @@ def test_epaper_panel_cycles_init_display_sleep(tmp_path: Path) -> None:
     assert epd.calls[-1] == "sleep" and len(epd.calls) == 6
 
 
-def test_epaper_panel_sleeps_on_close_after_failed_display(tmp_path: Path) -> None:
+def test_failed_display_cuts_power_instead_of_waiting_on_busy() -> None:
     epd = FakeEPD()
 
     def broken(_buffer: bytearray) -> None:
+        epd.calls.append("display")
         raise OSError("busy pin stuck")
 
     epd.display = broken  # type: ignore[method-assign]
     panel = EpaperPanel("epd7in5_V2", [], importer=fake_importer(epd, []))
     with pytest.raises(OSError):
         panel.show(b"\x00" * (800 * 480 // 8))
-    panel.close()
-    assert epd.calls == ["init", "sleep"]
+    assert epd.calls == ["init", "display", "module_exit"]
+    panel.close()  # already powered off
+    assert epd.calls == ["init", "display", "module_exit"]
 
 
-def test_epaper_panel_init_failure(tmp_path: Path) -> None:
+def test_failed_init_cuts_power() -> None:
     epd = FakeEPD()
     epd.init = lambda: -1  # type: ignore[method-assign]
     panel = EpaperPanel("epd7in5_V2", [], importer=fake_importer(epd, []))
     with pytest.raises(PanelError):
         panel.show(b"\x00" * (800 * 480 // 8))
+    assert epd.calls == ["module_exit"]
+
+
+def test_failed_sleep_cuts_power() -> None:
+    epd = FakeEPD()
+
+    def broken_sleep() -> None:
+        raise OSError("SPI gone")
+
+    epd.sleep = broken_sleep  # type: ignore[method-assign]
+    panel = EpaperPanel("epd7in5_V2", [], importer=fake_importer(epd, []))
+    with pytest.raises(OSError):
+        panel.show(b"\x00" * (800 * 480 // 8))
+    assert epd.calls == ["init", "display", "module_exit"]
+
+
+def test_power_off_failure_does_not_mask_the_original_error() -> None:
+    epd = FakeEPD()
+    epd.init = lambda: -1  # type: ignore[method-assign]
+    importer = fake_importer(epd, [])
+
+    def importer_with_broken_exit(name: str) -> types.ModuleType:
+        module = importer(name)
+
+        def boom() -> None:
+            raise OSError("already closed")
+
+        module.epdconfig = types.SimpleNamespace(module_exit=boom)  # type: ignore[attr-defined]
+        return module
+
+    panel = EpaperPanel("epd7in5_V2", [], importer=importer_with_broken_exit)
+    with pytest.raises(PanelError, match="init"):
+        panel.show(b"\x00" * (800 * 480 // 8))
+
+
+def test_close_powers_off_a_panel_left_awake() -> None:
+    epd = FakeEPD()
+    panel = EpaperPanel("epd7in5_V2", [], importer=fake_importer(epd, []))
+    panel._awake = True  # as if a refresh were cut short
+    panel.close()
+    assert epd.calls == ["module_exit"]
 
 
 def test_epaper_panel_import_failure() -> None:

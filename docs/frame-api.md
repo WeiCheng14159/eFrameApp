@@ -113,12 +113,34 @@ picture, for example a calendar page that the phone refreshes now and then.
 The playlist and position survive restarts. After a reboot the current frame is
 drawn once and rotation carries on.
 
+**The reply does not wait for the panel.** A refresh takes several seconds, so
+`PUT /api/playlist` and `POST /api/next` answer as soon as the change is
+scheduled. In that reply, `current` and `shown_at` still describe the frame drawn
+before. Poll `GET /api/status` to see when `current` reaches the new frame, or
+when `last_error` reports a failed refresh.
+
 ### `POST /api/next`
 Shows the next frame now and restarts the interval timer. `200` with the status
-object. Does nothing when the playlist is empty.
+object. As with the playlist, `current` may lag behind until the refresh finishes.
+Does nothing when the playlist is empty.
 
 ### Errors
-Unknown path: `404`. Wrong method: `405`, with an `Allow` header.
+- Unknown path: `404`.
+- Wrong or unsupported method, including `HEAD`, `PATCH` and `OPTIONS`: `405`. The
+  `Allow` header is included when the path exists.
+- A malformed request gets a JSON `400`.
+- Every error body is JSON.
+
+### Connections
+Keep-alive is supported. The server closes the connection after any response
+that leaves request bytes unread: a rejected upload, a body sent with `GET` or
+`DELETE`, or any `Transfer-Encoding`. Idle connections are dropped after 30 s.
+
+### Failure recovery
+If a single refresh hangs for more than 120 s, the server sets `last_error`
+and exits. This happens when the panel's BUSY line is stuck, because the
+vendor driver has no timeout. systemd then restarts it with fresh SPI and GPIO
+state, and the playlist resumes.
 
 ## Typical sync (what the app does)
 

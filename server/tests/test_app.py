@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import http.client
 import json
+import socket
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -266,3 +267,118 @@ def test_routing_errors(server: Server, method: str, path: str, expected: int) -
 
 def test_query_string_is_ignored(server: Server) -> None:
     assert server.json("GET", "/api/status?x=1")[0] == 200
+
+
+def raw(server: Server, request: bytes) -> tuple[str, dict[str, str], bytes]:
+    """Send bytes as is; return the status line, headers and body of the first response."""
+    with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
+        sock.sendall(request)
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        lines = head.decode("latin-1").split("\r\n")
+        headers = {}
+        for line in lines[1:]:
+            name, _, value = line.partition(":")
+            headers[name.strip().lower()] = value.strip()
+        length = int(headers.get("content-length", "0"))
+        while len(body) < length:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            body += chunk
+        return lines[0], headers, body
+
+
+@pytest.mark.parametrize("method", ["PATCH", "OPTIONS", "TRACE"])
+def test_unknown_methods_get_json_405(server: Server, method: str) -> None:
+    status, headers, data = server.request(method, "/api/status")
+    assert status == 405
+    assert headers["content-type"] == "application/json"
+    assert headers["allow"] == "GET"
+    assert "error" in json.loads(data)
+
+
+def test_head_gets_405_without_body(server: Server) -> None:
+    status, headers, data = server.request("HEAD", "/healthz", auth=False)
+    assert status == 405
+    assert data == b""
+    assert headers["allow"] == "GET"
+
+
+def test_unknown_method_on_unknown_path(server: Server) -> None:
+    status, headers, data = server.request("PATCH", "/nope")
+    assert status == 405
+    assert "allow" not in headers
+    assert "error" in json.loads(data)
+
+
+def test_malformed_request_gets_json_error(server: Server) -> None:
+    status_line, headers, body = raw(server, b"NOT A REAL REQUEST LINE AT ALL\r\n\r\n")
+    assert " 400 " in status_line
+    assert headers["content-type"] == "application/json"
+    assert "error" in json.loads(body)
+
+
+def test_unread_get_body_closes_the_connection(server: Server) -> None:
+    request = (
+        f"GET /api/status HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n"
+        "Content-Length: 5\r\n\r\nXXXXX"
+    ).encode()
+    status_line, headers, _ = raw(server, request)
+    assert " 200 " in status_line
+    assert headers.get("connection") == "close"
+
+
+def test_consumed_body_keeps_the_connection(server: Server) -> None:
+    body = json.dumps({"frames": []}).encode()
+    request = (
+        f"PUT /api/playlist HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
+    ).encode() + body
+    status_line, headers, _ = raw(server, request)
+    assert " 200 " in status_line
+    assert headers.get("connection") != "close"
+
+
+def test_chunked_upload_is_refused_and_closes(server: Server) -> None:
+    request = (
+        f"PUT /api/frames/a HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n"
+        "Transfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nXXXXX\r\n0\r\n\r\n"
+    ).encode()
+    status_line, headers, body = raw(server, request)
+    assert " 411 " in status_line
+    assert headers.get("connection") == "close"
+    assert "error" in json.loads(body)
+
+
+def test_any_transfer_encoding_closes(server: Server) -> None:
+    request = (
+        f"GET /api/status HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+    ).encode()
+    _, headers, _ = raw(server, request)
+    assert headers.get("connection") == "close"
+
+
+def test_rejected_upload_with_body_closes(server: Server) -> None:
+    # No token: the 401 is sent before the body is read.
+    request = b"PUT /api/frames/a HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\nXXXX"
+    status_line, headers, _ = raw(server, request)
+    assert " 401 " in status_line
+    assert headers.get("connection") == "close"
+
+
+def test_idle_connections_time_out(tmp_path: Path) -> None:
+    store = FrameStore(tmp_path / "data", SIZE)
+    panel = FilePanel(tmp_path / "out", WIDTH, HEIGHT)
+    context = AppContext(store, Rotator(panel, store), panel, TOKEN, "epd7in5_V2")
+    httpd = make_server(context, "127.0.0.1", 0)
+    try:
+        assert httpd.RequestHandlerClass.timeout == 30
+    finally:
+        httpd.server_close()

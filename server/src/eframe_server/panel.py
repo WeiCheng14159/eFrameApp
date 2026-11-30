@@ -58,6 +58,11 @@ class EpaperPanel:
         try:
             module = importer(f"waveshare_epd.{module_name}")
             self._epd: Any = module.EPD()
+            # The vendor module does `from . import epdconfig`; its module_exit()
+            # closes SPI and cuts the panel's power without waiting on BUSY.
+            self._epdconfig: Any = getattr(module, "epdconfig", None) or importer(
+                "waveshare_epd.epdconfig"
+            )
         except Exception as error:  # noqa: BLE001 - ImportError, missing SPI, GPIO busy...
             raise PanelError(f"cannot open waveshare_epd.{module_name}: {error}") from error
         self.width = int(self._epd.width)
@@ -65,19 +70,28 @@ class EpaperPanel:
         self._awake = False
 
     def show(self, frame: bytes) -> None:
+        """Wake, draw, deep-sleep. On any failure cut power rather than wait on BUSY."""
         self._awake = True
-        if self._epd.init() not in (0, None):
-            raise PanelError("panel init failed")
-        self._epd.display(bytearray(frame))
-        self._sleep()
+        try:
+            if self._epd.init() not in (0, None):
+                raise PanelError("panel init failed")
+            self._epd.display(bytearray(frame))
+            self._epd.sleep()  # ends with module_exit(): SPI closed, power off
+            self._awake = False
+        finally:
+            if self._awake:
+                self._power_off()
 
-    def _sleep(self) -> None:
-        self._epd.sleep()
+    def _power_off(self) -> None:
         self._awake = False
+        try:
+            self._epdconfig.module_exit()
+        except Exception:  # noqa: BLE001 - keep the original error visible
+            logger.exception("could not power the panel off")
 
     def close(self) -> None:
         if self._awake:
-            self._sleep()
+            self._power_off()
 
 
 class FilePanel:

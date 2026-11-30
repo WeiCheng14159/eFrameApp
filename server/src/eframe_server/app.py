@@ -115,7 +115,7 @@ class Api:
             return False
         return hmac.compare_digest(token.strip().encode(), self.ctx.token.encode())
 
-    def route(self, method: str, path: str) -> Callable[..., Reply]:
+    def _handlers(self, path: str) -> dict[str, Callable[..., Reply]] | None:
         routes: dict[str, dict[str, Callable[..., Reply]]] = {
             "/healthz": {"GET": self.healthz},
             "/api/status": {"GET": self.status},
@@ -126,10 +126,19 @@ class Api:
         handlers = routes.get(path)
         if handlers is None and _FRAME_PATH.match(path):
             handlers = {"PUT": self.put_frame, "DELETE": self.delete_frame}
+        return handlers
+
+    def allowed(self, path: str) -> str | None:
+        """The ``Allow`` header value for a known path, else None."""
+        handlers = self._handlers(path)
+        return ", ".join(sorted(handlers)) if handlers else None
+
+    def route(self, method: str, path: str) -> Callable[..., Reply]:
+        handlers = self._handlers(path)
         if handlers is None:
             raise ApiError(HTTPStatus.NOT_FOUND, f"no such endpoint: {path}")
         if method not in handlers:
-            allow = ", ".join(sorted(handlers))
+            allow = self.allowed(path)
             raise ApiError(HTTPStatus.METHOD_NOT_ALLOWED, f"use {allow} for {path}", allow)
         return handlers[method]
 
@@ -192,7 +201,12 @@ class Handler(BaseHTTPRequestHandler):
     """Socket plumbing: auth, body limits, JSON replies."""
 
     protocol_version = "HTTP/1.1"
+    # Answer even an unparseable request line with a status line and headers,
+    # not the bare HTTP/0.9 body http.server would otherwise send.
+    default_request_version = "HTTP/1.0"
     server_version = f"eframe/{__version__}"
+    # Seconds a client may stay silent mid-request or between keep-alive requests.
+    timeout = 30
     api: Api  # set on the subclass made by make_server
 
     def do_GET(self) -> None:  # noqa: N802 - http.server naming
@@ -209,19 +223,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, method: str) -> None:
         path = urlsplit(self.path).path
-        has_body = method in ("PUT", "POST")
+        self._body_read = False
         try:
             if path.startswith("/api/") and not self.api.authorised(
                 self.headers.get("Authorization")
             ):
                 raise ApiError(HTTPStatus.UNAUTHORIZED, "missing or wrong API token")
             handler = self.api.route(method, path)
-            body = self._read_body() if has_body else b""
-            has_body = False  # consumed
+            body = self._read_body() if method in ("PUT", "POST") else b""
             reply = handler(path=path, body=body, encoding=self.headers.get("Content-Encoding"))
         except ApiError as error:
-            if has_body and self.headers.get("Content-Length") not in (None, "0"):
-                self.close_connection = True  # an unread body must not be parsed as a request
             self._send(error.status, {"error": error.message}, allow=error.allow)
             return
         except Exception:  # noqa: BLE001 - never leak a traceback to the client
@@ -230,22 +241,37 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(reply.status, reply.body)
 
+    def _has_unread_body(self) -> bool:
+        """True if bytes of this request may still sit on the socket."""
+        if getattr(self, "_body_read", False):
+            return False
+        headers = getattr(self, "headers", None)
+        if headers is None:
+            return False
+        if headers.get("Transfer-Encoding") is not None:
+            return True
+        return headers.get("Content-Length", "0").strip() != "0"
+
     def _read_body(self) -> bytes:
+        if self.headers.get("Transfer-Encoding") is not None:
+            raise ApiError(HTTPStatus.LENGTH_REQUIRED, "chunked bodies are not supported")
         length_header = self.headers.get("Content-Length")
         if length_header is None:
-            self.close_connection = True
             raise ApiError(HTTPStatus.LENGTH_REQUIRED, "Content-Length is required")
         try:
             length = int(length_header)
         except ValueError:
-            self.close_connection = True
             raise ApiError(HTTPStatus.BAD_REQUEST, "invalid Content-Length") from None
         if length < 0 or length > MAX_BODY:
-            self.close_connection = True  # the unread body must not be parsed as a request
             raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"body over {MAX_BODY} bytes")
-        return self.rfile.read(length)
+        body = self.rfile.read(length)
+        self._body_read = True
+        return body
 
     def _send(self, status: HTTPStatus, body: Any, allow: str | None = None) -> None:
+        if self._has_unread_body():
+            # The rest of this request must never be parsed as the next request.
+            self.close_connection = True
         payload = b"" if body is None else json.dumps(body).encode()
         self.send_response(status)
         if allow:
@@ -256,8 +282,26 @@ class Handler(BaseHTTPRequestHandler):
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
-        if payload and self.command != "HEAD":
+        if payload and getattr(self, "command", None) != "HEAD":
             self.wfile.write(payload)
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """Errors raised by http.server itself (bad request line, unknown method) as JSON."""
+        self.close_connection = True
+        path = urlsplit(getattr(self, "path", "") or "").path
+        if code == HTTPStatus.NOT_IMPLEMENTED:  # a method with no do_* handler
+            method = getattr(self, "command", None) or "method"
+            self._send(
+                HTTPStatus.METHOD_NOT_ALLOWED,
+                {"error": f"{method} is not allowed"},
+                allow=self.api.allowed(path),
+            )
+            return
+        try:
+            status = HTTPStatus(code)
+        except ValueError:
+            status = HTTPStatus.BAD_REQUEST
+        self._send(status, {"error": message or status.phrase})
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - base signature
         logger.debug("%s %s", self.address_string(), format % args)

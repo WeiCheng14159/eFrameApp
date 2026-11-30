@@ -142,10 +142,14 @@ class FrameStore:
     def delete(self, frame_id: str) -> bool:
         path = self._path(frame_id)
         with self._lock:
-            try:
-                path.unlink()
-            except FileNotFoundError:
-                return False
+            return self._unlink(path)
+
+    @staticmethod
+    def _unlink(path: Path) -> bool:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return False
         return True
 
     def ids(self) -> list[str]:
@@ -161,9 +165,12 @@ class FrameStore:
     def prune(self, keep: Iterable[str]) -> list[str]:
         """Delete every frame not in ``keep``; return what was removed."""
         wanted = set(keep)
-        removed = [frame_id for frame_id in self.ids() if frame_id not in wanted]
-        for frame_id in removed:
-            self.delete(frame_id)
+        # Listing and deleting under one lock: a frame uploaded meanwhile is
+        # either listed and judged, or not touched at all.
+        with self._lock:
+            removed = [frame_id for frame_id in self.ids() if frame_id not in wanted]
+            for frame_id in removed:
+                self._unlink(self._path(frame_id))
         return removed
 
     def save_state(self, state: PlaylistState) -> None:

@@ -76,6 +76,21 @@ def test_prune_keeps_listed(store: FrameStore) -> None:
     assert store.ids() == ["b"]
 
 
+def test_prune_lists_and_deletes_under_the_store_lock(store: FrameStore, monkeypatch) -> None:
+    for name in ["a", "b"]:
+        store.put(name, frame(1))
+    real_ids = store.ids
+    held: list[bool] = []
+
+    def watched_ids() -> list[str]:
+        held.append(store._lock.locked())
+        return real_ids()
+
+    monkeypatch.setattr(store, "ids", watched_ids)
+    store.prune({"a"})
+    assert held == [True]
+
+
 def test_no_temp_files_left_behind(store: FrameStore, tmp_path: Path) -> None:
     store.put("a", frame(1))
     store.save_state(PlaylistState(Playlist(("a",)), ("a",), 0))
