@@ -1,0 +1,31 @@
+[Unit]
+Description=eFrame e-paper frame server
+After=network-online.target
+Wants=network-online.target
+# Both drive the same SPI panel; starting one stops the other.
+Conflicts=mygallery.service
+
+[Service]
+Type=simple
+User=wei
+SupplementaryGroups=spi gpio
+WorkingDirectory=/home/wei/eframe-server
+Environment=PYTHONPATH=/home/wei/eframe-server/src
+Environment=PYTHONUNBUFFERED=1
+# On the Pi a panel that fails to open is an error: exit and let systemd retry,
+# rather than quietly writing frames to a file (the "auto" fallback).
+Environment=EFRAME_BACKEND=epaper
+# EFRAME_TOKEN and any other EFRAME_* settings (these override the lines above).
+# Created by deploy.sh with mode 600.
+EnvironmentFile=/home/wei/.config/eframe/env
+ExecStart=/usr/bin/python3 -m eframe_server
+Restart=always
+RestartSec=8
+# Exit status 2 is a configuration error (e.g. missing token): retrying cannot help.
+RestartPreventExitStatus=2
+# SIGTERM lets the server finish a refresh and put the panel to sleep.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
