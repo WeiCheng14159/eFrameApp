@@ -213,11 +213,16 @@ def test_frame_errors(server: Server) -> None:
 
 
 def test_body_too_large(server: Server) -> None:
-    status, _, data = server.request(
-        "PUT", "/api/frames/big", b"\x00" * (1024 * 1024 + 1), {"Content-Type": "x"}
-    )
-    assert status == 413
-    assert "error" in json.loads(data)
+    # Only the header is sent: the server must refuse on Content-Length alone. (Sending
+    # the megabyte races the server's early 413-and-close into a client EPIPE.)
+    request = (
+        f"PUT /api/frames/big HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n"
+        f"Content-Length: {1024 * 1024 + 1}\r\n\r\n"
+    ).encode()
+    status_line, headers, body = raw(server, request)
+    assert " 413 " in status_line
+    assert headers.get("connection") == "close"
+    assert "error" in json.loads(body)
 
 
 def test_missing_length(server: Server) -> None:
