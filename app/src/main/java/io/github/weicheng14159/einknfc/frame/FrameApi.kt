@@ -44,7 +44,7 @@ interface FrameApi {
 
     companion object {
         val ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,64}$")
-        const val MIN_INTERVAL_S = 30
+        const val MIN_INTERVAL_S = 3
         const val MAX_INTERVAL_S = 86_400
     }
 }

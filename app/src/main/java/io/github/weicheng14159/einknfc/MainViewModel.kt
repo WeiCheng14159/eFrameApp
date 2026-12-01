@@ -293,7 +293,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.also { scheduleRefresh(sent = it.applyTo(s)) }
         }
         withContext(Dispatchers.Main) { update(result::applyTo) }
-        val what = if (result.frames == 1) "1 page" else "${result.frames} pictures, changing every ${rotationLabel(s.rotationMinutes)}"
+        val what = if (result.frames == 1) "1 page" else "${result.frames} pictures, changing every ${RotationInterval.label(s.rotationSeconds)}"
         val skipped = if (result.skipped > 0) " (${result.skipped} unreadable pictures left out)" else ""
         result.status to "Sent $what at ${now()}$skipped"
     }
@@ -423,9 +423,3 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** "5 min", "1 h", "1 day". */
-fun rotationLabel(minutes: Int): String = when {
-    minutes % 1440 == 0 -> if (minutes == 1440) "1 day" else "${minutes / 1440} days"
-    minutes % 60 == 0 -> "${minutes / 60} h"
-    else -> "$minutes min"
-}

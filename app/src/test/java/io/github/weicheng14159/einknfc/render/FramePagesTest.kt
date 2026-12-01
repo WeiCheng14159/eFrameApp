@@ -79,7 +79,7 @@ class FramePagesTest {
         val publisher = FramePublisher(builder, store, cache)
         val api = FakeFrameApi()
 
-        val first = publisher.publish(settings.copy(rotationMinutes = 15), api)
+        val first = publisher.publish(settings.copy(rotationSeconds = 900), api)
         assertEquals(2, first.frames)
         assertEquals(2, first.uploaded)
         assertEquals(api.playlist.frames, api.uploads)
