@@ -30,9 +30,7 @@ import io.github.weicheng14159.einknfc.CollectionSummary
 import io.github.weicheng14159.einknfc.InkStyle
 import io.github.weicheng14159.einknfc.MainViewModel
 import io.github.weicheng14159.einknfc.Output
-import io.github.weicheng14159.einknfc.ROTATION_CHOICES
 import io.github.weicheng14159.einknfc.UiState
-import io.github.weicheng14159.einknfc.rotationLabel
 
 /** Photo collections: import, choose which rotate, how they're drawn, and how often they change. */
 @Composable
@@ -98,16 +96,7 @@ internal fun CollectionPanel(state: UiState, vm: MainViewModel) {
 
     if (s.output == Output.FRAME) {
         PanelTitle("Change picture every")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            ROTATION_CHOICES.forEachIndexed { i, minutes ->
-                SegmentedButton(
-                    selected = s.rotationMinutes == minutes,
-                    onClick = { vm.update { it.copy(rotationMinutes = minutes) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, ROTATION_CHOICES.size),
-                    icon = {},
-                ) { Text(rotationLabel(minutes).replace(" ", ""), maxLines = 1) }
-            }
-        }
+        IntervalField(s.rotationSeconds) { seconds -> vm.update { it.copy(rotationSeconds = seconds) } }
         SwitchRow("Shuffle", "Random order, reshuffled every round", s.shuffle) { on -> vm.update { it.copy(shuffle = on) } }
         Hint("Changes apply when you tap “Send rotation to frame”. The frame keeps rotating on its own after that.")
     } else {

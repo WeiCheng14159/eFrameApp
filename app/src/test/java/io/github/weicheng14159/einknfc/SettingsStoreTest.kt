@@ -30,7 +30,7 @@ class SettingsStoreTest {
         val s = Settings(
             output = Output.NFC, source = Source.NASA, collections = setOf("zen"), inkStyle = InkStyle.INK_FIXED,
             inkLevel = 150, frameUrl = "https://f.ts.net", frameToken = "tok-123", frameOrientation = Orientation.LANDSCAPE,
-            frameWidth = 880, frameHeight = 528, rotationMinutes = 60, shuffle = true, autoRefresh = false,
+            frameWidth = 880, frameHeight = 528, rotationSeconds = 7, shuffle = true, autoRefresh = false,
         )
         SettingsStore(context).save(s)
         assertEquals(s, SettingsStore(context).load())
@@ -42,15 +42,23 @@ class SettingsStoreTest {
     @Test
     fun `page key ignores connection details but not looks`() {
         val s = Settings()
-        assertEquals(s.pageKey(), s.copy(frameToken = "x", frameUrl = "y", rotationMinutes = 60, shuffle = true).pageKey())
+        assertEquals(s.pageKey(), s.copy(frameToken = "x", frameUrl = "y", rotationSeconds = 60, shuffle = true).pageKey())
         assertFalse(s.pageKey() == s.copy(inkLevel = 99).pageKey())
     }
 
     @Test
-    fun `rotation labels`() {
-        assertEquals("5 min", rotationLabel(5))
-        assertEquals("6 h", rotationLabel(360))
-        assertEquals("1 day", rotationLabel(1440))
+    fun `an interval saved in minutes by an older version carries over`() {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear()
+            .putString("output", "FRAME").putInt("rotationMinutes", 15).commit()
+        assertEquals(900, SettingsStore(context).load().rotationSeconds)
+    }
+
+    @Test
+    fun `the interval defaults to 5 minutes and is kept in range`() {
+        assertEquals(300, SettingsStore(context).load().rotationSeconds)
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear()
+            .putString("output", "FRAME").putInt("rotationSeconds", 1).commit()
+        assertEquals(3, SettingsStore(context).load().rotationSeconds)
     }
 
     @Test

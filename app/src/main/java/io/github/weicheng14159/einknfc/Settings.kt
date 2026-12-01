@@ -38,9 +38,6 @@ enum class Orientation(val label: String, val degrees: Int) {
     PORTRAIT_FLIPPED("Portrait ↻", 270),
 }
 
-/** Rotation intervals offered for the frame, in minutes. */
-val ROTATION_CHOICES = listOf(1, 5, 15, 60, 360, 1440)
-
 data class Settings(
     val output: Output = Output.FRAME,
     // NFC panel
@@ -71,7 +68,8 @@ data class Settings(
     /** Panel size reported by the frame server; kept so pages can be drawn offline. */
     val frameWidth: Int = 800,
     val frameHeight: Int = 480,
-    val rotationMinutes: Int = 5,
+    /** Seconds each picture stays on the frame ([RotationInterval.MIN_S]..[RotationInterval.MAX_S]). */
+    val rotationSeconds: Int = RotationInterval.DEFAULT_S,
     val shuffle: Boolean = false,
     /** Keep calendar / picture-of-the-day pages on the frame fresh from a background job. */
     val autoRefresh: Boolean = true,
@@ -86,7 +84,7 @@ data class Settings(
     }
 
     /** Only the fields that change what a page looks like; used to decide when to redraw. */
-    fun pageKey(): Settings = copy(nasaApiKey = "", frameUrl = "", frameToken = "", rotationMinutes = 0, shuffle = false, autoRefresh = false)
+    fun pageKey(): Settings = copy(nasaApiKey = "", frameUrl = "", frameToken = "", rotationSeconds = 0, shuffle = false, autoRefresh = false)
 
     companion object {
         const val DEFAULT_FRAME_URL = "https://rpi0-epd0.tail22f2eb.ts.net"
@@ -135,7 +133,14 @@ class SettingsStore(context: Context, private val name: String = SETTINGS_FILE) 
             frameOrientation = enumOr(prefs.getString("frameOrientation", null), d.frameOrientation),
             frameWidth = prefs.getInt("frameWidth", d.frameWidth),
             frameHeight = prefs.getInt("frameHeight", d.frameHeight),
-            rotationMinutes = prefs.getInt("rotationMinutes", d.rotationMinutes),
+            rotationSeconds = RotationInterval.clamp(
+                when {
+                    prefs.contains("rotationSeconds") -> prefs.getInt("rotationSeconds", d.rotationSeconds)
+                    // Versions before 3-second intervals stored whole minutes.
+                    prefs.contains("rotationMinutes") -> prefs.getInt("rotationMinutes", 5) * 60
+                    else -> d.rotationSeconds
+                },
+            ),
             shuffle = prefs.getBoolean("shuffle", d.shuffle),
             autoRefresh = prefs.getBoolean("autoRefresh", d.autoRefresh),
         )
@@ -169,7 +174,8 @@ class SettingsStore(context: Context, private val name: String = SETTINGS_FILE) 
             .putString("frameOrientation", s.frameOrientation.name)
             .putInt("frameWidth", s.frameWidth)
             .putInt("frameHeight", s.frameHeight)
-            .putInt("rotationMinutes", s.rotationMinutes)
+            .putInt("rotationSeconds", s.rotationSeconds)
+            .remove("rotationMinutes")
             .putBoolean("shuffle", s.shuffle)
             .putBoolean("autoRefresh", s.autoRefresh)
             .apply()

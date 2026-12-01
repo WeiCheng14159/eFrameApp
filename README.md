@@ -1,6 +1,6 @@
 # eFrame
 
-[![Build](https://github.com/WeiCheng14159/waveshare_eink_nfc/actions/workflows/build.yml/badge.svg)](https://github.com/WeiCheng14159/waveshare_eink_nfc/actions/workflows/build.yml)
+[![Build](https://github.com/WeiCheng14159/eFrameApp/actions/workflows/build.yml/badge.svg)](https://github.com/WeiCheng14159/eFrameApp/actions/workflows/build.yml)
 
 An Android app that puts photo collections, your calendar, the picture of the day or a note on Waveshare e-paper, in two ways:
 
@@ -19,13 +19,13 @@ An Android app that puts photo collections, your calendar, the picture of the da
  Waveshare NFC e-paper
 ```
 
-> **Status:** the NFC write sends the same bytes as the reference implementations and is unit-tested against a simulated panel. The Wi-Fi frame path is tested against an in-process server and the Pi server's own test suite (file backend). Neither has been checked on the physical panels yet.
+> **Status:** the Wi-Fi frame runs on a Pi Zero with a 7.5" panel. The NFC write sends the same bytes as the reference implementations. Its automatic retry after a dropped link is unit-tested against a simulated panel but not yet confirmed on a physical one.
 
 ![3-day calendar](docs/calendar_3day.png)
 
 ## Features
 
-- **Photo collections (default).** Import a folder (for example the zen drawings) or pick photos. The frame rotates through them every 1 min to 1 day, in order or shuffled.
+- **Photo collections (default).** Import a folder (for example the zen drawings) or pick photos. The frame rotates through them every 3 seconds to 24 hours, in order or shuffled.
   - *Ink* style, for drawings and scans, follows the old MyGallery frame: it trims the paper border, scales to fit and cuts at a black-and-white level chosen per picture. On the zen scans it matches MyGallery's output on more than 99% of pixels.
   - *Photo* style dithers.
   - Pictures are copied into the app and are not part of this repository.
@@ -58,7 +58,9 @@ An Android app that puts photo collections, your calendar, the picture of the da
    ```bash
    adb push ~/git/e-Paper/python/zen_img /sdcard/Pictures/zen_img
    ```
-5. Tap **Send rotation to frame**.
+5. Set *Change picture every*: a number plus **sec**, **min** or **hour**, from 3 seconds to 24 hours. Then tap **Send rotation to frame**.
+   - The interval counts from the end of each refresh. The 7.5" panel takes a few seconds to redraw, so each picture stays up for the full interval.
+   - Waveshare recommends at least 3 minutes between refreshes for everyday use. Very short intervals are fine for a demo but wear the panel faster.
    - The first send uploads every picture, about 48 KB each before gzip.
    - Later sends upload only pictures the Pi doesn't already have.
 
@@ -71,13 +73,15 @@ The frame's API is documented in [docs/frame-api.md](docs/frame-api.md).
 1. Switch the output to **NFC tag** and choose a source. The preview shows exactly what will be written.
 2. Hold the phone flat against the back of the display, over the NFC antenna.
 3. Keep it still until the phone buzzes. A progress bar shows the write. With a collection, each tap writes the next picture.
+4. If the phone slips off mid-write, the app asks you to put it back and starts the write again by itself. It never rewrites once the panel has started refreshing.
 
 **Outlook calendars:** in the Outlook app, go to Settings › your account › turn on **Sync calendars**. Outlook events then appear in Android's calendar list.
+
 **NASA "rate limited":** the shared `DEMO_KEY` allows only a few requests per hour. Get a free key at [api.nasa.gov](https://api.nasa.gov) and paste it in Settings.
 
 ## Install
 
-Download the APK from [Releases](https://github.com/WeiCheng14159/waveshare_eink_nfc/releases/latest) and install it in one of two ways:
+Download the APK from [Releases](https://github.com/WeiCheng14159/eFrameApp/releases/latest) and install it in one of two ways:
 
 - Open it on the phone.
 - Or run this from a computer:

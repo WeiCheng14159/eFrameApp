@@ -36,7 +36,7 @@ class FramePublisher(
         val sized = s.copy(frameWidth = status.width, frameHeight = status.height)
         val pages = pages(sized)
         var done = 0
-        val result = FrameSync.push(api, pages, sized.rotationMinutes * 60, sized.shuffle) { d, total ->
+        val result = FrameSync.push(api, pages, sized.rotationSeconds, sized.shuffle) { d, total ->
             done = d
             progress(d, total)
         }

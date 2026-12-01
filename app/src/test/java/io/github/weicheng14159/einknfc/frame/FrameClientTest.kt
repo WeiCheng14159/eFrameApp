@@ -76,9 +76,9 @@ class FrameClientTest {
 
     @Test
     fun `playlist body follows the contract and the interval is clamped`() {
-        client.setPlaylist(listOf("a", "b"), intervalS = 5, shuffle = true, prune = true)
+        client.setPlaylist(listOf("a", "b"), intervalS = 1, shuffle = true, prune = true)
         val body = JSONObject(String(requests.single().body))
-        assertEquals(30, body.getInt("interval_s"))
+        assertEquals(3, body.getInt("interval_s"))
         assertEquals(true, body.getBoolean("shuffle"))
         assertEquals(true, body.getBoolean("prune"))
         assertEquals(2, body.getJSONArray("frames").length())
