@@ -68,6 +68,45 @@ def test_seconds_until_due(store, panel, clock) -> None:
     assert rotator.seconds_until_due() == pytest.approx(40)
 
 
+class SlowPanel(FakePanel):
+    """A panel whose refresh takes ``refresh_s`` seconds of the fake clock."""
+
+    def __init__(self, clock: FakeClock, refresh_s: float) -> None:
+        super().__init__()
+        self._clock = clock
+        self._refresh_s = refresh_s
+
+    def show(self, data: bytes) -> None:
+        self._clock.advance(self._refresh_s)
+        super().show(data)
+
+
+def test_interval_counts_from_the_end_of_the_refresh(store, clock) -> None:
+    # A 3 s interval on a panel that takes 5 s to redraw: every picture must still
+    # stay up for the full 3 s instead of the next refresh starting straight away.
+    panel = SlowPanel(clock, refresh_s=5)
+    seed_frames(store, "a", "b")
+    rotator = make(store, panel, clock)
+    rotator.set_playlist(Playlist(("a", "b"), interval_s=3))
+    rotator.run_pending()
+    assert rotator.seconds_until_due() == pytest.approx(3)
+    clock.advance(2.9)
+    assert rotator.run_pending() is False
+    clock.advance(0.1)
+    assert rotator.run_pending() is True
+    assert panel.shown == [frame(1), frame(2)]
+
+
+def test_three_second_interval_rotates(store, panel, clock) -> None:
+    seed_frames(store, "a", "b", "c")
+    rotator = make(store, panel, clock)
+    rotator.set_playlist(Playlist(("a", "b", "c"), interval_s=3))
+    for _ in range(3):
+        rotator.run_pending()
+        clock.advance(3)
+    assert panel.shown == [frame(1), frame(2), frame(3)]
+
+
 def test_next_advances_immediately(store, panel, clock) -> None:
     seed_frames(store, "a", "b", "c")
     rotator = make(store, panel, clock)

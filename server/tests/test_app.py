@@ -173,7 +173,8 @@ def test_put_playlist_unknown_frames(server: Server) -> None:
         {"frames": "a"},
         {"frames": [1]},
         {"frames": ["../x"]},
-        {"frames": [], "interval_s": 29},
+        {"frames": [], "interval_s": 2},
+        {"frames": [], "interval_s": 0},
         {"frames": [], "interval_s": 86401},
         {"frames": [], "interval_s": "60"},
         {"frames": [], "interval_s": True},
@@ -196,7 +197,7 @@ def test_put_playlist_malformed_json(server: Server) -> None:
 
 
 def test_empty_playlist_is_allowed(server: Server) -> None:
-    status, body = server.json("PUT", "/api/playlist", {"frames": [], "interval_s": 30})
+    status, body = server.json("PUT", "/api/playlist", {"frames": [], "interval_s": 3})
     assert status == 200
     assert body["playlist"]["frames"] == []
     assert server.json("POST", "/api/next")[0] == 200

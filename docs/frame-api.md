@@ -98,7 +98,7 @@ The panel keeps showing it until the next change.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `frames` | list of ids | required | the rotation, in order. Repeats are allowed. Empty stops rotation and leaves the panel as is. |
-| `interval_s` | int, 30–86400 | 300 | seconds between frames |
+| `interval_s` | int, 3–86400 | 300 | seconds each frame stays up, counted from the end of its refresh |
 | `shuffle` | bool | false | random order, reshuffled every cycle |
 | `prune` | bool | false | delete stored frames that are not in `frames` |
 
