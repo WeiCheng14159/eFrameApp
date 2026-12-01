@@ -8,12 +8,30 @@ object NfcFlasher {
     /** The 7.5" panel can take well over a second to answer while it powers up. */
     private const val TIMEOUT_MS = 3000
 
-    fun flash(tag: Tag, model: DisplayModel, frame: ByteArray, onProgress: (Int) -> Unit) {
-        val nfcA = NfcA.get(tag) ?: throw FlashException("This tag is not an NFC-A e-paper display")
-        nfcA.use {
-            it.connect()
-            it.timeout = TIMEOUT_MS
-            WaveshareProtocol(it::transceive).write(model, frame, onProgress)
+    /**
+     * @param currentTag returns the most recently discovered tag; it is asked again on every
+     *   retry so a panel that dropped out and came back is picked up without a second tap.
+     */
+    fun flash(
+        currentTag: () -> Tag?,
+        model: DisplayModel,
+        frame: ByteArray,
+        flasher: ReliableFlasher = ReliableFlasher(),
+        onEvent: (FlashEvent) -> Unit,
+    ) = flasher.flash(FreshTagOpener(currentTag, open = ::open), model, frame, onEvent)
+
+    private fun open(tag: Tag): PanelLink {
+        val nfcA = NfcA.get(tag) ?: throw FlashException("This tag is not an NFC-A e-paper display", retryable = false)
+        try {
+            nfcA.connect()
+            nfcA.timeout = TIMEOUT_MS
+        } catch (e: Exception) {
+            runCatching { nfcA.close() }
+            throw e
+        }
+        return object : PanelLink {
+            override fun transceive(command: ByteArray): ByteArray = nfcA.transceive(command)
+            override fun close() = runCatching { nfcA.close() }.let { }
         }
     }
 }

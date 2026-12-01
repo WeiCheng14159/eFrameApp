@@ -12,6 +12,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.weicheng14159.einknfc.collection.CollectionStore
 import io.github.weicheng14159.einknfc.collection.FolderImport
+import io.github.weicheng14159.einknfc.epd.FlashEvent
+import io.github.weicheng14159.einknfc.epd.FlashException
 import io.github.weicheng14159.einknfc.epd.FrameEncoder
 import io.github.weicheng14159.einknfc.epd.NfcFlasher
 import io.github.weicheng14159.einknfc.frame.FrameClient
@@ -31,14 +33,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 sealed interface FlashState {
     data object Waiting : FlashState
-    data class Writing(val percent: Int) : FlashState
+    /** [attempt] > 1 means the link dropped and the write started over. */
+    data class Writing(val percent: Int, val attempt: Int = 1) : FlashState
+    /** The link dropped; waiting for the display to come back before writing again. */
+    data class Reconnecting(val nextAttempt: Int) : FlashState
     data class Done(val time: String) : FlashState
     data class Failed(val reason: String) : FlashState
 }
@@ -82,6 +89,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val flashing = AtomicBoolean(false)
     private val lastSuccessAt = AtomicLong(0)
+    /** The newest tag Android has handed us; a running write reconnects to it after a drop. */
+    private val currentTag = AtomicReference<Tag?>(null)
     @Volatile private var lastFlashed: PreviewKey? = null
     private var renderJob: Job? = null // main thread only
     private var frameJob: Job? = null // main thread only
@@ -320,6 +329,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called on an NFC binder thread when a tag comes into range. Always writes with the NFC panel settings. */
     fun onTagDiscovered(tag: Tag) {
+        currentTag.set(tag)
         val s = settings
         val index = _state.value.collectionIndex
         val image = currentImage(s, index)
@@ -343,7 +353,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val panel = Bitmaps.rotate(page, s.orientation.degrees)
                 val frame = FrameEncoder.encode(s.model, Bitmaps.pixels(panel))
-                NfcFlasher.flash(tag, s.model, frame) { p -> _state.update { it.copy(flash = FlashState.Writing(p)) } }
+                try {
+                    NfcFlasher.flash(currentTag::get, s.model, frame, onEvent = ::onFlashEvent)
+                } catch (e: IOException) {
+                    Log.w(TAG, "Flash failed", e)
+                    if (e is FlashException && e.afterRefresh) {
+                        // The panel is probably drawing this page and will re-appear when done;
+                        // the cooldown stops that from starting a second full write.
+                        lastFlashed = key
+                        lastSuccessAt.set(System.currentTimeMillis())
+                    }
+                    fail(friendlyFlash(e))
+                    return@launch
+                }
                 lastFlashed = key
                 lastSuccessAt.set(System.currentTimeMillis())
                 _state.update { it.copy(flash = FlashState.Done(now())) }
@@ -364,8 +386,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         vibrate(success = false)
     }
 
+    private fun onFlashEvent(event: FlashEvent) {
+        val flash = when (event) {
+            is FlashEvent.Progress -> FlashState.Writing(event.percent, event.attempt)
+            is FlashEvent.Retrying -> {
+                Log.w(TAG, "NFC attempt ${event.failedAttempt} broke at ${event.percent}%; retrying", event.cause)
+                FlashState.Reconnecting(event.failedAttempt + 1)
+            }
+        }
+        _state.update { it.copy(flash = flash) }
+    }
+
+    private fun friendlyFlash(e: IOException): String = when {
+        e is FlashException -> e.message.orEmpty()
+        else -> "Lost contact with the display. Rest the phone flat on the NFC mark, keep it still, and tap again."
+    }
+
     private fun friendly(e: Exception): String = when {
-        e is android.nfc.TagLostException -> "Connection lost. Hold the phone still against the display and try again."
         e.message.isNullOrBlank() -> e.javaClass.simpleName
         else -> e.message!!
     }

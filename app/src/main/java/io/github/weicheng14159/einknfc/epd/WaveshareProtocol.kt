@@ -8,7 +8,20 @@ fun interface Transceiver {
     fun transceive(command: ByteArray): ByteArray
 }
 
-class FlashException(message: String) : IOException(message)
+/**
+ * The display answered in a way we did not expect.
+ * @param retryable false when starting the write again cannot help (wrong kind of tag or model,
+ *   or the panel may already be drawing the image).
+ * @param afterRefresh the refresh command was (or may have been) delivered, so the picture is
+ *   probably changing; writing again right away would only start a second refresh.
+ */
+class FlashException(
+    message: String,
+    retryable: Boolean = true,
+    val afterRefresh: Boolean = false,
+) : IOException(message) {
+    val retryable: Boolean = retryable && !afterRefresh
+}
 
 /**
  * Waveshare passive-NFC e-paper write sequence (NfcA, 0xCD command family).
@@ -43,7 +56,12 @@ class WaveshareProtocol(
         require(frame.size == model.frameBytes) { "Frame is ${frame.size} bytes, expected ${model.frameBytes}" }
 
         command("init", 0x0D)
-        command("select type", 0x00, model.typeCode); sleep(100)
+        try {
+            command("select type", 0x00, model.typeCode)
+        } catch (e: FlashException) {
+            throw FlashException("The display didn't accept the panel type. Check the display model in Settings.", retryable = false)
+        }
+        sleep(100)
         command("normal mode", 0x01); sleep(20)
         command("config 1", 0x02); sleep(20)
         command("power on", 0x03); sleep(20)
@@ -68,10 +86,24 @@ class WaveshareProtocol(
         }
 
         command("data done", 0x18); sleep(200)
-        command("refresh", 0x09)
+        try {
+            command("refresh", 0x09)
+        } catch (e: IOException) {
+            // Lost or garbled reply: the panel may already be drawing (refresh draws the most
+            // power, so this is a common drop point). Writing again would start a second refresh.
+            throw FlashException(
+                "The display may still be updating. If the picture didn't change, tap again.",
+                afterRefresh = true,
+            )
+        }
         onProgress(92)
-        sleep(2000)
-        waitUntilIdle()
+        // From here on the panel is drawing; any failure must not trigger a second full write.
+        try {
+            sleep(2000)
+            waitUntilIdle()
+        } catch (e: FlashException) {
+            throw FlashException(e.message.orEmpty(), afterRefresh = true)
+        }
         onProgress(100)
     }
 
@@ -93,7 +125,7 @@ class WaveshareProtocol(
             }
             sleep(25)
         }
-        throw FlashException("Display stayed busy after refresh")
+        throw FlashException("Display stayed busy after refresh", afterRefresh = true)
     }
 
     private fun command(name: String, vararg body: Int) {
