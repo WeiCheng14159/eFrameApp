@@ -155,6 +155,11 @@ class Rotator:
         finally:
             with self._cond:
                 self._busy = False
+                if target is not None and self._order and not self._pending:
+                    # Count the interval from the end of the refresh, so even a short
+                    # interval leaves each picture up for the full time (a 7.5" refresh
+                    # takes several seconds).
+                    self._due = self._clock() + self._playlist.interval_s
                 self._cond.notify_all()
         return target is not None
 

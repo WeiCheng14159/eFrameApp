@@ -29,7 +29,7 @@ from .store import (
 logger = logging.getLogger(__name__)
 
 MAX_BODY = 1024 * 1024
-MIN_INTERVAL_S = 30
+MIN_INTERVAL_S = 3
 MAX_INTERVAL_S = 86_400
 _FRAME_PATH = re.compile(r"^/api/frames/([^/]+)$")
 
