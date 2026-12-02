@@ -1,7 +1,7 @@
 # Vendored: Waveshare e-Paper driver
 
 `waveshare_epd/` holds the Raspberry Pi driver for the Waveshare 7.5" e-Paper HAT (V2),
-copied unmodified from the copy of Waveshare's e-Paper library that MyGallery used
+copied unmodified from the copy of Waveshare's e-Paper library that drove this panel before eFrame
 (`python/lib/waveshare_epd` in [WeiCheng14159/e-Paper](https://github.com/WeiCheng14159/e-Paper), a fork of
 [waveshare/e-Paper](https://github.com/waveshare/e-Paper)):
 
@@ -11,7 +11,7 @@ copied unmodified from the copy of Waveshare's e-Paper library that MyGallery us
 | `epd7in5_V2.py` | V4.0, 2019-06-20 |
 | `__init__.py` | empty |
 
-These are byte-for-byte the files that drove the panel under MyGallery. Bundling them makes the
+These files are byte-for-byte the ones that drove the panel before eFrame. Bundling them makes the
 server self-contained: a fresh Pi needs only Raspberry Pi OS's `python3-spidev` and
 `python3-gpiozero`.
 

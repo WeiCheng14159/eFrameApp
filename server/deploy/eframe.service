@@ -2,8 +2,6 @@
 Description=eFrame e-paper frame server
 After=network-online.target
 Wants=network-online.target
-# Both drive the same SPI panel; starting one stops the other.
-Conflicts=mygallery.service
 
 [Service]
 Type=simple

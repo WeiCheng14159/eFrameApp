@@ -1,49 +1,39 @@
 #!/usr/bin/env bash
 # Install or update the eFrame server on a Raspberry Pi, from the dev machine.
 #
-#   ./server/deploy/deploy.sh [--replace-mygallery] [HOST]
+#   ./server/deploy/deploy.sh HOST
 #
-# HOST defaults to rpi0-epd0. The Pi needs, as user "wei" with passwordless
-# sudo: /usr/bin/python3 >= 3.10 with spidev and gpiozero (Raspberry Pi OS
-# ships them), SPI enabled, curl, and Tailscale. The Waveshare panel driver
-# ships with the server (src/eframe_server/_vendor), so nothing from MyGallery
-# or Waveshare's own repository needs to be on the Pi.
-#
-# Only one process can own the panel's SPI bus. If MyGallery is running or
-# enabled, the script stops unless --replace-mygallery is given; then it
-# disables mygallery.service. To go back, on the Pi:
-#
-#   sudo systemctl disable --now eframe && sudo systemctl enable --now mygallery
-#   sudo tailscale serve --bg 8080    # only if MyGallery was served on the tailnet
+# HOST is anything ssh accepts: an ssh config alias, a Tailscale machine name
+# or an IP address. The Pi needs, as user "wei" with passwordless sudo:
+# /usr/bin/python3 >= 3.10 with spidev and gpiozero (Raspberry Pi OS ships
+# them), SPI enabled, curl, and Tailscale. The Waveshare panel driver ships
+# with the server (src/eframe_server/_vendor), so nothing else needs to be on
+# the Pi.
 #
 # shellcheck disable=SC2029 # local values are meant to expand into remote commands
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 [--replace-mygallery] [HOST]" >&2
+  echo "usage: $0 HOST    (an ssh alias, Tailscale machine name or IP of the Pi)" >&2
   exit 64
 }
 
-REPLACE_MYGALLERY=0
 HOST=""
 for arg in "$@"; do
   case "$arg" in
-    --replace-mygallery) REPLACE_MYGALLERY=1 ;;
     -h | --help) usage ;;
     -*) echo "unknown option: $arg" >&2; usage ;;
     *) [[ -z "$HOST" ]] || usage; HOST="$arg" ;;
   esac
 done
-HOST="${HOST:-rpi0-epd0}"
+[[ -n "$HOST" ]] || usage
 
 # eframe.service runs as this user from /home/<user>; keep them in step.
 SERVICE_USER="wei"
 REMOTE_DIR="eframe-server"
 SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-MYGALLERY_STOPPED=0
 EFRAME_INSTALLED=0
-SERVE_BEFORE=""
 
 on_exit() {
   local status=$?
@@ -52,14 +42,6 @@ on_exit() {
     echo >&2
     echo "!! Deploy failed. Recent eframe logs on ${HOST}:" >&2
     ssh "$HOST" 'journalctl -u eframe -n 40 --no-pager' >&2 || true
-  fi
-  if [[ $MYGALLERY_STOPPED -eq 1 ]]; then
-    echo >&2
-    echo "!! MyGallery was stopped. To roll back, run on ${HOST}:" >&2
-    echo "     sudo systemctl disable --now eframe && sudo systemctl enable --now mygallery" >&2
-    if [[ "$SERVE_BEFORE" == *":8080"* ]]; then
-      echo "     sudo tailscale serve --bg 8080" >&2
-    fi
   fi
 }
 trap on_exit EXIT
@@ -98,34 +80,13 @@ else
 fi
 REMOTE
 
-echo "==> Looking for MyGallery"
-read -r MG_EXISTS MG_ACTIVE MG_ENABLED MG_STRAY <<<"$(ssh "$HOST" bash -s <<'REMOTE'
-exists=0; active=0; enabled=0; stray=0
-systemctl cat mygallery >/dev/null 2>&1 && exists=1
-systemctl is-active --quiet mygallery && active=1
-systemctl is-enabled --quiet mygallery 2>/dev/null && enabled=1
-if [ "$active" -eq 0 ] && pgrep -f 'mygallery\.main' >/dev/null; then stray=1; fi
-echo "$exists $active $enabled $stray"
-REMOTE
-)"
-if [[ "$MG_STRAY" -eq 1 ]]; then
-  echo "error: MyGallery is running outside systemd (pgrep -f mygallery.main) and holds the panel." >&2
-  echo "       Stop that process on ${HOST} first." >&2
-  exit 1
-fi
-if [[ "$MG_ACTIVE" -eq 1 || "$MG_ENABLED" -eq 1 ]] && [[ "$REPLACE_MYGALLERY" -ne 1 ]]; then
-  echo "error: mygallery.service is $([[ $MG_ACTIVE -eq 1 ]] && echo running || echo enabled) and owns the e-paper panel." >&2
-  echo "       Re-run with --replace-mygallery to stop and disable it." >&2
-  exit 1
-fi
-
 PORT="$(ssh "$HOST" 'sed -n "s/^EFRAME_PORT=//p" ~/.config/eframe/env 2>/dev/null | tail -n 1')"
 PORT="${PORT:-8090}"
 [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "error: EFRAME_PORT on ${HOST} is not a number: $PORT" >&2; exit 1; }
 
 echo "==> Current tailscale serve configuration"
-SERVE_BEFORE="$(ssh "$HOST" 'sudo -n tailscale serve status 2>&1' || true)"
-while IFS= read -r line; do echo "    $line"; done <<<"${SERVE_BEFORE:-(none)}"
+SERVE_STATUS="$(ssh "$HOST" 'sudo -n tailscale serve status 2>&1' || true)"
+while IFS= read -r line; do echo "    $line"; done <<<"${SERVE_STATUS:-(none)}"
 
 # ----------------------------------------------------------------------------- install
 
@@ -149,16 +110,6 @@ else
 fi
 chmod 600 "$env_file"
 REMOTE
-
-if [[ "$MG_EXISTS" -eq 1 && "$REPLACE_MYGALLERY" -eq 1 ]]; then
-  echo "==> Stopping and disabling mygallery.service"
-  MYGALLERY_STOPPED=1
-  ssh "$HOST" 'sudo -n systemctl disable --now mygallery'
-  if ssh "$HOST" "sleep 2; pgrep -f 'mygallery\.main'" >/dev/null; then
-    echo "error: a MyGallery process is still running on ${HOST} (pgrep -f mygallery.main)." >&2
-    exit 1
-  fi
-fi
 
 echo "==> Installing and starting eframe.service"
 EFRAME_INSTALLED=1
