@@ -13,7 +13,7 @@ class Gray(val width: Int, val height: Int, val px: IntArray) {
 }
 
 /**
- * The "ink drawing" pipeline the MyGallery frame used for the zen scans, ported from Python/PIL:
+ * The "ink drawing" pipeline for the zen scans, ported from the earlier Python/PIL frame software:
  * trim the blank scan border, scale to fit, then cut to black and white at a per-image level.
  * A hard cut reads better than dithering on ink line art. Pure Kotlin, so it is unit-testable.
  */
@@ -148,7 +148,7 @@ object Ink {
 
     /**
      * The whole zen pipeline: trim, fit, cut. [level] null picks the automatic per-image level,
-     * which (as in MyGallery) is measured after trimming and before scaling.
+     * which (as in the Python original) is measured after trimming and before scaling.
      */
     fun render(source: Gray, pageWidth: Int, pageHeight: Int, level: Int?, trim: Boolean = true): IntArray {
         val trimmed = if (trim) trim(source) else source

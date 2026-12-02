@@ -22,7 +22,7 @@ enum class Output(val label: String) {
 
 /** How collection pictures are turned into black and white. */
 enum class InkStyle(val label: String) {
-    /** Trim the scan border and cut at a per-picture level (MyGallery's zen look). */
+    /** Trim the scan border and cut at a per-picture level (the zen ink look). */
     INK_AUTO("Ink · auto"),
     /** Same, at the fixed [Settings.inkLevel]. */
     INK_FIXED("Ink · fixed"),
@@ -61,9 +61,10 @@ data class Settings(
     val inkStyle: InkStyle = InkStyle.INK_AUTO,
     val inkLevel: Int = 180,
     // Wi-Fi frame
-    val frameUrl: String = DEFAULT_FRAME_URL,
+    /** The frame server's address, e.g. https://pi.tailnet.ts.net. Empty until the user enters one. */
+    val frameUrl: String = "",
     val frameToken: String = "",
-    /** The MyGallery frame hangs portrait and rotates its pages 90° counter-clockwise onto the panel. */
+    /** A portrait-hung frame rotates its pages 90° counter-clockwise onto the landscape panel. */
     val frameOrientation: Orientation = Orientation.PORTRAIT_FLIPPED,
     /** Panel size reported by the frame server; kept so pages can be drawn offline. */
     val frameWidth: Int = 800,
@@ -85,10 +86,6 @@ data class Settings(
 
     /** Only the fields that change what a page looks like; used to decide when to redraw. */
     fun pageKey(): Settings = copy(nasaApiKey = "", frameUrl = "", frameToken = "", rotationSeconds = 0, shuffle = false, autoRefresh = false)
-
-    companion object {
-        const val DEFAULT_FRAME_URL = "https://rpi0-epd0.tail22f2eb.ts.net"
-    }
 }
 
 /** A panel of [panelWidth]x[panelHeight] pixels showing pages rotated clockwise by [degrees]. */

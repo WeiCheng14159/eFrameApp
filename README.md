@@ -26,7 +26,7 @@ An Android app that puts photo collections, your calendar, the picture of the da
 ## Features
 
 - **Photo collections (default).** Import a folder (for example the zen drawings) or pick photos. The frame rotates through them every 3 seconds to 24 hours, in order or shuffled.
-  - *Ink* style, for drawings and scans, follows the old MyGallery frame: it trims the paper border, scales to fit and cuts at a black-and-white level chosen per picture. On the zen scans it matches MyGallery's output on more than 99% of pixels.
+  - *Ink* style, for drawings and scans, trims the paper border, scales to fit and cuts at a black-and-white level chosen per picture. On the zen scans it matches the earlier Python frame software on more than 99% of pixels.
   - *Photo* style dithers.
   - Pictures are copied into the app and are not part of this repository.
 - **Calendar.** Your Google, Outlook or Samsung schedule in four layouts: **Today**, **3 days**, **5 days** or **Week**.
@@ -47,12 +47,12 @@ An Android app that puts photo collections, your calendar, the picture of the da
 
 ## Setting up the Wi-Fi frame
 
-1. **Pi.** Deploy the server from this repo: `./server/deploy/deploy.sh rpi0-epd0`. It replaces the old MyGallery service only if you pass `--replace-mygallery`.
-   - The script prints the access token.
-   - It publishes the server at `https://rpi0-epd0.tail22f2eb.ts.net/` with `tailscale serve`.
+1. **Pi.** Deploy the server from this repo: `./server/deploy/deploy.sh <pi-host>`, where `<pi-host>` is your Pi's ssh alias, Tailscale name or IP.
+   - It publishes the server on your tailnet with `tailscale serve` and prints the address, such as `https://<machine>.<tailnet>.ts.net/`.
+   - It tells you how to read the access token.
    - See [server/README.md](server/README.md) for details.
 2. **Phone.** Install and connect the Tailscale app, so the `…ts.net` name resolves.
-3. **App.** Open Settings › *Wi-Fi frame*, paste the token and tap *Test connection*. The panel size is read from the Pi.
+3. **App.** Open Settings › *Wi-Fi frame*, enter the frame's address and the token, then tap *Test connection*. The app has no built-in address, so it works with any Pi. The panel size is read from the Pi.
 4. **Zen pictures.** Copy the folder to the phone, then tap *Collection › Import folder* and pick it:
 
    ```bash

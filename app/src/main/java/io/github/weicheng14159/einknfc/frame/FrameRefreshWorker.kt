@@ -82,7 +82,8 @@ object FrameRefresh {
     private val REFRESHED_SOURCES = setOf(Source.CALENDAR, Source.BING, Source.NASA)
 
     fun wanted(sent: Settings): Boolean =
-        sent.autoRefresh && sent.output == Output.FRAME && sent.source in REFRESHED_SOURCES && sent.frameToken.isNotBlank()
+        sent.autoRefresh && sent.output == Output.FRAME && sent.source in REFRESHED_SOURCES &&
+            sent.frameUrl.isNotBlank() && sent.frameToken.isNotBlank()
 
     /**
      * What was last sent, with today's connection details and auto-refresh switch from the live

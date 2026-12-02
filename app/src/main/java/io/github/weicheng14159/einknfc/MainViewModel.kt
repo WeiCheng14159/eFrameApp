@@ -275,6 +275,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ Wi-Fi frame
 
     private fun client(s: Settings): FrameClient? {
+        if (s.frameUrl.isBlank()) {
+            _state.update { it.copy(frame = FrameState.Failed("Add the frame's address in Settings first.")) }
+            return null
+        }
         if (s.frameToken.isBlank()) {
             _state.update { it.copy(frame = FrameState.Failed("Add the frame's access token in Settings first.")) }
             return null

@@ -7,7 +7,7 @@ buffers, cycles through a playlist, and pushes bytes to the panel.
 
 ```
 phone ──HTTPS (tailnet)──► tailscale serve ──HTTP──► 127.0.0.1:8090 eframe-server ──SPI──► panel
-        https://rpi0-epd0.tail22f2eb.ts.net/
+        https://<machine>.<tailnet>.ts.net/
 ```
 
 ## Transport and authentication
@@ -152,7 +152,7 @@ state, and the playlist resumes.
 
 ```bash
 TOKEN=...   # from ~/.config/eframe/env on the Pi
-URL=https://rpi0-epd0.tail22f2eb.ts.net
+URL=https://<machine>.<tailnet>.ts.net   # the address deploy.sh printed
 curl -H "Authorization: Bearer $TOKEN" $URL/api/status
 # an all-black test frame
 head -c 48000 /dev/zero | tr '\0' '\377' > black.bin

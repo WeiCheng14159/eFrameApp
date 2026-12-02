@@ -199,7 +199,8 @@ private fun FrameControls(state: UiState, vm: MainViewModel) {
         when (val f = state.frame) {
             FrameState.Idle -> {
                 StatusTitle(if (state.preview != null) "Ready to send to the frame" else "Nothing to send yet")
-                StatusHint(state.settings.frameUrl.removePrefix("https://").removePrefix("http://"))
+                val url = state.settings.frameUrl
+                StatusHint(if (url.isBlank()) "Set the frame's address in Settings" else url.removePrefix("https://").removePrefix("http://"))
             }
             is FrameState.Busy -> {
                 StatusTitle(f.label)

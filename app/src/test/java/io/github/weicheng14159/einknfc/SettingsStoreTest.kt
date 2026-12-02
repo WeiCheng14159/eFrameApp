@@ -19,7 +19,7 @@ class SettingsStoreTest {
         val s = SettingsStore(context).load()
         assertEquals(Output.FRAME, s.output)
         assertEquals(Source.COLLECTION, s.source)
-        assertEquals(Settings.DEFAULT_FRAME_URL, s.frameUrl)
+        assertEquals("", s.frameUrl) // no built-in frame address: the user enters their own
         // The frame hangs portrait: pages are 480x800.
         assertEquals(480, s.pageWidth)
         assertEquals(800, s.pageHeight)

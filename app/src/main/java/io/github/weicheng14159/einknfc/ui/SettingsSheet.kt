@@ -92,12 +92,20 @@ private fun FrameSettings(settings: Settings, update: ((Settings) -> Settings) -
     var showToken by remember { mutableStateOf(false) }
     SectionTitle("Wi-Fi frame")
     Hint("The Raspberry Pi frame server. Over Tailscale use its https://…ts.net address; the phone needs the Tailscale app connected.")
+    val badUrl = settings.frameUrl.isNotBlank() && !settings.frameUrl.matches(Regex("^https?://.+"))
     OutlinedTextField(
         value = settings.frameUrl,
         onValueChange = { url -> update { it.copy(frameUrl = url.trim()) } },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         label = { Text("Address") },
+        placeholder = { Text("https://my-pi.my-tailnet.ts.net") },
+        isError = badUrl,
+        supportingText = if (badUrl) {
+            { Text("Start the address with https:// (or http:// on a local network)") }
+        } else {
+            null
+        },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
     )
     OutlinedTextField(
@@ -119,7 +127,7 @@ private fun FrameSettings(settings: Settings, update: ((Settings) -> Settings) -
     }
 
     SectionTitle("Frame orientation")
-    Hint("How the frame hangs. The MyGallery frame is “Portrait ↻”.")
+    Hint("How the frame hangs on the wall.")
     Orientation.entries.forEach { o ->
         RadioRow(o.label, settings.frameOrientation == o) { update { it.copy(frameOrientation = o) } }
     }

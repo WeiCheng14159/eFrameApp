@@ -50,7 +50,7 @@ class FramePagesTest {
     }
 
     @Test
-    fun `ink page is portrait and lands on the panel rotated like MyGallery`() {
+    fun `ink page is portrait and lands on the panel rotated counter-clockwise`() {
         val file = store.add("zen", "scan.png", scan().inputStream())
         val g = settings.geometry(Output.FRAME)
         val page = builder.collectionPage(file, settings, g)
@@ -60,7 +60,7 @@ class FramePagesTest {
 
         val frame = PageBuilder.frameBytes(page, g)
         assertEquals(48_000, frame.size)
-        // MyGallery rotates portrait pages 90° counter-clockwise: the picture's top-left corner
+        // Portrait pages are rotated 90° counter-clockwise: the picture's top-left corner
         // ends up at the panel's bottom-left. Find the black marker there (bit 1 = black, MSB first).
         val trimmedTopLeftOnPage = (0 until 480).first { x -> Bitmaps.pixels(page).let { px -> (0 until 800).any { y -> px[y * 480 + x] == Color.BLACK } } }
         val pageY = (0 until 800).first { y -> Bitmaps.pixels(page)[y * 480 + trimmedTopLeftOnPage] == Color.BLACK }

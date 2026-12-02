@@ -123,7 +123,7 @@ class FrameClientTest {
 
     @Test
     fun `address must be http or https`() {
-        expectFailure { FrameClient("rpi0-epd0:8090", "t") }
+        expectFailure { FrameClient("my-pi:8090", "t") }
         assertEquals("https://x.ts.net", FrameClient.normalize(" https://x.ts.net// "))
     }
 
