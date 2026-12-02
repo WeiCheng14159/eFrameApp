@@ -1,0 +1,2 @@
+# Waveshare's panel driver, copied unmodified (see its README).
+server/src/eframe_server/_vendor/waveshare_epd/** linguist-vendored -whitespace

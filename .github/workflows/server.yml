@@ -43,7 +43,7 @@ jobs:
           black --check src tests
 
       - name: Security scan
-        run: bandit -q -r src
+        run: bandit -q -r src -x src/eframe_server/_vendor/waveshare_epd
 
       - name: Check deploy scripts
         run: |

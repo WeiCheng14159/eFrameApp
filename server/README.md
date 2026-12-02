@@ -28,7 +28,8 @@ The script:
    - you are logged in as `wei`,
    - `sudo -n` works,
    - `/usr/bin/python3` is 3.10 or newer and imports `spidev` and `gpiozero`,
-   - the `waveshare_epd` driver directory exists,
+   - SPI is enabled (`/dev/spidev0.0` exists),
+   - the directory named by `EFRAME_EPAPER_LIB` has a `waveshare_epd` package, if that override is set,
    - `curl` and `tailscale` are installed.
 
    It also prints the current `tailscale serve status`.
@@ -75,8 +76,9 @@ sudo tailscale serve --bg 8080   # only if MyGallery was served on the tailnet b
 - User `wei` with passwordless sudo.
 - `/usr/bin/python3` 3.10 or newer, with `spidev` and `gpiozero` (both included in Raspberry Pi OS).
 - SPI enabled (`raspi-config`).
-- The Waveshare driver package `waveshare_epd`, in `~/MyGallery/lib`, `~/git/e-Paper/python/lib`,
-  or the directory named by `EFRAME_EPAPER_LIB` in `~/.config/eframe/env`.
+- Nothing else: Waveshare's driver for the 7.5" V2 panel is bundled in
+  [`src/eframe_server/_vendor`](src/eframe_server/_vendor/README.md), so neither MyGallery nor
+  Waveshare's repository needs to be on the Pi.
 - curl, and Tailscale logged in.
 
 ## Configuration
@@ -91,8 +93,8 @@ in `~/.config/eframe/env`.
 | `--token-file` | `EFRAME_TOKEN` | — | required, ≥ 16 characters |
 | `--data-dir` | `EFRAME_DATA_DIR` | `~/.local/share/eframe` | frames and `playlist.json` |
 | `--backend` | `EFRAME_BACKEND` | `auto` | `epaper`, `file`, `none`; `auto` falls back to `file` |
-| `--panel` | `EFRAME_PANEL` | `epd7in5_V2` | any `waveshare_epd` module |
-| `--epaper-lib` | `EFRAME_EPAPER_LIB` | `~/MyGallery/lib`, `~/git/e-Paper/python/lib` | where `waveshare_epd` lives |
+| `--panel` | `EFRAME_PANEL` | `epd7in5_V2` | a `waveshare_epd` module; other panels need `--epaper-lib` |
+| `--epaper-lib` | `EFRAME_EPAPER_LIB` | the bundled driver | a full copy of Waveshare's `lib` directory, for other panels |
 | `--width` / `--height` | — | `800` / `480` | frame size for the `file`/`none` backends |
 | `--output-dir` | — | `<data-dir>/output` | where the `file` backend writes `latest.pbm` |
 | `--max-frames` | — | `2000` | about 94 MB at 48 KB per frame |
@@ -114,7 +116,7 @@ EFRAME_TOKEN=dev-token-1234567890 .venv/bin/python -m eframe_server --backend fi
 
 | Symptom | Check |
 |---|---|
-| Service keeps restarting | `journalctl -u eframe -n 50`. Usually the panel can't be opened: the driver isn't found (set `EFRAME_EPAPER_LIB`), SPI is off, or MyGallery still holds the GPIO pins. |
+| Service keeps restarting | `journalctl -u eframe -n 50`. Usually the panel can't be opened: SPI is off, or MyGallery still holds the GPIO pins. The log names the driver file in use (`panel driver: …`). |
 | Service stopped with status 2 | A configuration error such as a missing or short token. systemd does not retry it. Fix `~/.config/eframe/env`, then `sudo systemctl restart eframe`. |
 | `last_error` says a refresh hung | The panel's BUSY line got stuck. The service exited and systemd restarted it. If it keeps happening, check the cable and the HAT. |
 | `last_error: panel refresh failed` | Panel cable, or another process using SPI (`systemctl status mygallery`). |

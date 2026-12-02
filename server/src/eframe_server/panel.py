@@ -51,12 +51,15 @@ class EpaperPanel:
     ) -> None:
         if not _MODULE_NAME.fullmatch(module_name):
             raise PanelError(f"not a Waveshare panel module name: {module_name!r}")
-        for lib in lib_paths:
+        # Put the driver directories first, so a copy of waveshare_epd installed
+        # elsewhere on the system cannot shadow the one the server was configured with.
+        for lib in reversed(lib_paths):
             path = Path(lib).expanduser()
             if path.is_dir() and str(path) not in sys.path:
-                sys.path.append(str(path))
+                sys.path.insert(0, str(path))
         try:
             module = importer(f"waveshare_epd.{module_name}")
+            logger.info("panel driver: %s", getattr(module, "__file__", None) or module.__name__)
             self._epd: Any = module.EPD()
             # The vendor module does `from . import epdconfig`; its module_exit()
             # closes SPI and cuts the panel's power without waiting on BUSY.

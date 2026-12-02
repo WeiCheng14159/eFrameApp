@@ -7,7 +7,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_EPAPER_LIBS = ("~/MyGallery/lib", "~/git/e-Paper/python/lib")
+# Waveshare's driver for the 7.5" V2 panel ships with the server (see _vendor/README.md).
+# EFRAME_EPAPER_LIB points at another copy of the library, e.g. for a different panel.
+BUNDLED_EPAPER_LIB = str(Path(__file__).resolve().parent / "_vendor")
+DEFAULT_EPAPER_LIBS = (BUNDLED_EPAPER_LIB,)
 BACKENDS = ("auto", "epaper", "file", "none")
 MIN_TOKEN_LENGTH = 16
 

@@ -4,7 +4,7 @@
 
 An Android app that puts photo collections, your calendar, the picture of the day or a note on Waveshare e-paper, in two ways:
 
-- **Wi-Fi frame.** A Raspberry Pi Zero drives a 7.5" SPI e-paper panel. The phone does all the work: fetching, layout, black-and-white conversion. The Pi runs a small, dependency-free server ([`server/`](server/)) that stores the finished 1-bit frames and cycles them on a timer.
+- **Wi-Fi frame.** A Raspberry Pi Zero drives a 7.5" SPI e-paper panel. The phone does all the work: fetching, layout, black-and-white conversion. The Pi runs a small, dependency-free server ([`server/`](server/)) that stores the finished 1-bit frames and cycles them on a timer. Waveshare's panel driver is bundled, so the repository has everything the Pi needs.
 - **NFC tag.** A battery-free Waveshare NFC e-paper panel. Hold the phone against it and the app powers and rewrites it.
 
 ```

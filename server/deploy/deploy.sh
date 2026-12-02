@@ -5,9 +5,9 @@
 #
 # HOST defaults to rpi0-epd0. The Pi needs, as user "wei" with passwordless
 # sudo: /usr/bin/python3 >= 3.10 with spidev and gpiozero (Raspberry Pi OS
-# ships them), SPI enabled, the Waveshare driver (waveshare_epd) in
-# ~/MyGallery/lib or ~/git/e-Paper/python/lib (or EFRAME_EPAPER_LIB in
-# ~/.config/eframe/env), curl, and Tailscale.
+# ships them), SPI enabled, curl, and Tailscale. The Waveshare panel driver
+# ships with the server (src/eframe_server/_vendor), so nothing from MyGallery
+# or Waveshare's own repository needs to be on the Pi.
 #
 # Only one process can own the panel's SPI bus. If MyGallery is running or
 # enabled, the script stops unless --replace-mygallery is given; then it
@@ -81,26 +81,21 @@ sudo -n true 2>/dev/null ||
   fail "/usr/bin/python3 cannot import spidev and gpiozero (sudo apt install python3-spidev python3-gpiozero)"
 command -v curl >/dev/null || fail "curl is not installed"
 command -v tailscale >/dev/null || fail "tailscale is not installed"
+[ -e /dev/spidev0.0 ] ||
+  fail "SPI is off (no /dev/spidev0.0): run 'sudo raspi-config nonint do_spi 0' and reboot"
 
-# The server only looks in EFRAME_EPAPER_LIB when it is set, else the two defaults.
+# The driver ships with the server; EFRAME_EPAPER_LIB only overrides it.
 lib=""
 if [ -f ~/.config/eframe/env ]; then
   lib="$(sed -n 's/^EFRAME_EPAPER_LIB=//p' ~/.config/eframe/env | tail -n 1)"
 fi
 if [ -n "$lib" ]; then
-  candidates="$(/usr/bin/python3 -c 'import os, sys; print(os.path.expanduser(sys.argv[1]))' "$lib")"
+  dir="$(/usr/bin/python3 -c 'import os, sys; print(os.path.expanduser(sys.argv[1]))' "$lib")"
+  [ -d "$dir/waveshare_epd" ] || fail "EFRAME_EPAPER_LIB=$lib has no waveshare_epd directory"
+  echo "    driver: $dir/waveshare_epd (EFRAME_EPAPER_LIB)"
 else
-  candidates="$HOME/MyGallery/lib
-$HOME/git/e-Paper/python/lib"
+  echo "    driver: bundled with the server"
 fi
-found=""
-while IFS= read -r dir; do
-  if [ -d "$dir/waveshare_epd" ]; then found="$dir"; break; fi
-done <<EOF
-$candidates
-EOF
-[ -n "$found" ] || fail "no waveshare_epd driver in: $(echo "$candidates" | tr '\n' ' ')"
-echo "    driver: $found/waveshare_epd"
 REMOTE
 
 echo "==> Looking for MyGallery"

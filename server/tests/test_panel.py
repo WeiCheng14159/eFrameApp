@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import sys
 import types
 from pathlib import Path
 
 import pytest
 
+from eframe_server.config import BUNDLED_EPAPER_LIB, DEFAULT_EPAPER_LIBS
 from eframe_server.panel import EpaperPanel, FilePanel, NullPanel, PanelError, build_panel
 
 pytestmark = pytest.mark.unit
@@ -191,3 +193,21 @@ def test_build_panel_epaper_failure_is_fatal(tmp_path: Path) -> None:
             height=8,
             importer=importer,
         )
+
+
+def test_the_panel_driver_ships_with_the_server() -> None:
+    # The service must not depend on a driver checked out elsewhere on the Pi.
+    # (Only check the files: importing epdconfig off a Pi raises.)
+    driver = Path(BUNDLED_EPAPER_LIB) / "waveshare_epd"
+    for name in ("__init__.py", "epdconfig.py", "epd7in5_V2.py"):
+        assert (driver / name).is_file(), name
+    assert DEFAULT_EPAPER_LIBS == (BUNDLED_EPAPER_LIB,)
+
+
+def test_driver_directory_takes_precedence_on_sys_path(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(sys, "path", ["/usr/lib/python3/dist-packages"])
+    first, second = tmp_path / "a", tmp_path / "b"
+    first.mkdir()
+    second.mkdir()
+    EpaperPanel("epd7in5_V2", [str(first), str(second)], importer=fake_importer(FakeEPD(), []))
+    assert sys.path[:2] == [str(first), str(second)]

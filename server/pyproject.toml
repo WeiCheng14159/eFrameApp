@@ -21,6 +21,9 @@ eframe-server = "eframe_server.__main__:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+eframe_server = ["_vendor/README.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
@@ -32,11 +35,14 @@ markers = [
 [tool.black]
 line-length = 100
 target-version = ["py310"]
+# Vendored third-party code stays byte-for-byte as upstream ships it.
+extend-exclude = "_vendor/waveshare_epd/"
 
 [tool.ruff]
 line-length = 100
 target-version = "py310"
 src = ["src", "tests"]
+extend-exclude = ["src/eframe_server/_vendor/waveshare_epd"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "T20"]
@@ -47,3 +53,4 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "T20"]
 [tool.coverage.run]
 source = ["eframe_server"]
 branch = true
+omit = ["*/_vendor/*"]
